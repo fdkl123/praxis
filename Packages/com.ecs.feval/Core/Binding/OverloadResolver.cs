@@ -34,10 +34,13 @@ namespace Ecs.Feval.Binding
         /// <summary>
         /// Picks the best applicable candidate for the given argument values, coercing
         /// arguments to parameter types (the coercion is what fixes Equals(int) on a long).
+        /// <paramref name="argumentNames"/> carries named-argument names (null entries =
+        /// positional); positional arguments may not follow named ones.
         /// </summary>
         public Match<T> Resolve<T>(IReadOnlyList<T> candidates, IReadOnlyList<EvalValue> arguments,
-            string displayName, TextSpan span) where T : MethodBase
+            string displayName, TextSpan span, IReadOnlyList<string> argumentNames = null) where T : MethodBase
         {
+            _argumentNames = argumentNames;
             var applicable = new List<Match<T>>();
 
             foreach (var candidate in candidates)
@@ -79,43 +82,107 @@ namespace Ecs.Feval.Binding
             if (applicable.Count > 1 && applicable[0].Score == applicable[1].Score &&
                 !SameMethod(applicable[0].Method, applicable[1].Method))
             {
-                var tied = applicable.Where(m => m.Score == applicable[0].Score)
-                    .Select(m => Signature(m.Method)).ToList();
+                var tied = applicable.Where(m => m.Score == applicable[0].Score).ToList();
+
+                // tie-break 1: most-derived declaring type wins (shadowed base members lose)
+                var mostDerived = tied.Where(m => tied.All(other =>
+                    other.Method.DeclaringType == m.Method.DeclaringType ||
+                    !m.Method.DeclaringType!.IsAssignableFrom(other.Method.DeclaringType))).ToList();
+                if (mostDerived.Count == 1)
+                    return mostDerived[0];
+                if (mostDerived.Count > 0)
+                    tied = mostDerived;
+
+                // tie-break 2: candidates that differ only at parameters receiving interpreted
+                // lambdas (Sum's ten selector overloads) — the adapter coerces the body's
+                // return value, so any of them works; pick deterministically
+                if (TiedOnlyAtLambdaParameters(tied, arguments))
+                    return tied.OrderBy(m => Signature(m.Method), StringComparer.Ordinal).First();
+
+                var signatures = tied.Select(m => Signature(m.Method)).ToList();
                 throw new FevalBindException(ErrorCodes.AmbiguousOverload,
-                    $"call to '{displayName}' is ambiguous between:\n  " + string.Join("\n  ", tied), span, tied);
+                    $"call to '{displayName}' is ambiguous between:\n  " + string.Join("\n  ", signatures), span, signatures);
             }
             return applicable[0];
         }
 
         private static bool SameMethod(MethodBase a, MethodBase b) => a == b;
 
+        private static bool TiedOnlyAtLambdaParameters<T>(List<Match<T>> tied, IReadOnlyList<EvalValue> arguments)
+            where T : MethodBase
+        {
+            var reference = tied[0].Method.GetParameters();
+            foreach (var match in tied)
+            {
+                var parameters = match.Method.GetParameters();
+                if (parameters.Length != reference.Length)
+                    return false;
+                for (var i = 0; i < parameters.Length; i++)
+                {
+                    if (parameters[i].ParameterType == reference[i].ParameterType)
+                        continue;
+                    // positions that differ must all have received a lambda argument
+                    var argIndex = arguments.Count == parameters.Length ? i : i - (parameters.Length - arguments.Count);
+                    if (argIndex < 0 || argIndex >= arguments.Count ||
+                        !(arguments[argIndex].Value is Invocation.LambdaValue))
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        private IReadOnlyList<string> _argumentNames;
+
         private Match<T> TryMatch<T>(T candidate, ParameterInfo[] parameters, IReadOnlyList<EvalValue> arguments)
             where T : MethodBase
         {
-            // arity: allow trailing optional parameters to be filled from defaults
-            if (arguments.Count > parameters.Length)
-                return null;
-            for (var i = arguments.Count; i < parameters.Length; i++)
-                if (!parameters[i].HasDefaultValue)
-                    return null;
+            // map each argument to a parameter slot (positional first, then by name)
+            var slotOf = new int[arguments.Count];
+            var sawNamed = false;
+            for (var i = 0; i < arguments.Count; i++)
+            {
+                var name = _argumentNames != null && i < _argumentNames.Count ? _argumentNames[i] : null;
+                if (name == null)
+                {
+                    if (sawNamed || i >= parameters.Length)
+                        return null; // positional after named, or too many args
+                    slotOf[i] = i;
+                }
+                else
+                {
+                    sawNamed = true;
+                    var slot = Array.FindIndex(parameters, p => p.Name == name);
+                    if (slot < 0)
+                        return null;
+                    slotOf[i] = slot;
+                }
+            }
 
             var coerced = new object[parameters.Length];
+            var filled = new bool[parameters.Length];
             var score = 0;
 
-            for (var i = 0; i < parameters.Length; i++)
+            for (var i = 0; i < arguments.Count; i++)
             {
-                if (i >= arguments.Count)
-                {
-                    coerced[i] = parameters[i].DefaultValue;
-                    score += 1; // prefer overloads with fewer defaulted params
-                    continue;
-                }
-
-                var kind = Classify(arguments[i], parameters[i].ParameterType);
+                var slot = slotOf[i];
+                if (filled[slot])
+                    return null; // same parameter twice
+                var kind = Classify(arguments[i], parameters[slot].ParameterType);
                 if (kind == ConversionKind.None)
                     return null;
                 score += (int)kind * 10;
-                coerced[i] = Coerce(arguments[i], parameters[i].ParameterType, kind);
+                coerced[slot] = Coerce(arguments[i], parameters[slot].ParameterType, kind);
+                filled[slot] = true;
+            }
+
+            for (var slot = 0; slot < parameters.Length; slot++)
+            {
+                if (filled[slot])
+                    continue;
+                if (!parameters[slot].HasDefaultValue)
+                    return null;
+                coerced[slot] = parameters[slot].DefaultValue;
+                score += 1; // prefer overloads with fewer defaulted params
             }
 
             return new Match<T> { Method = candidate, CoercedArguments = coerced, Score = score };
@@ -130,6 +197,12 @@ namespace Ecs.Feval.Binding
                 if (argument.IsNull)
                     return ConversionKind.Identity;
             }
+
+            // interpreted lambda against a delegate-typed parameter: arity compatibility
+            if (argument.Value is Invocation.LambdaValue lambda)
+                return Invocation.DelegateBinder.IsCompatible(lambda, parameterType)
+                    ? ConversionKind.Identity
+                    : ConversionKind.None;
 
             if (argument.IsNull)
                 return !parameterType.IsValueType || Nullable.GetUnderlyingType(parameterType) != null
@@ -157,6 +230,8 @@ namespace Ecs.Feval.Binding
         {
             if (parameterType.IsByRef)
                 parameterType = parameterType.GetElementType();
+            if (argument.Value is Invocation.LambdaValue lambda)
+                return Invocation.DelegateBinder.Bind(lambda, parameterType);
             if (argument.IsNull || kind != ConversionKind.Numeric)
                 return argument.Value;
             var target = Nullable.GetUnderlyingType(parameterType) ?? parameterType;

@@ -81,7 +81,7 @@ namespace Ecs.Feval.Binding
         {
             var dotted = name.DottedName;
 
-            // Qualified name: as-is, then under each using.
+            // Qualified name: as-is, then under each using, then outer-type + nested chain.
             if (name.Segments.Count > 1)
             {
                 var direct = LookupWithArity(dotted, arity);
@@ -90,6 +90,9 @@ namespace Ecs.Feval.Binding
                 var qualifiedMatches = CollectUsingMatches(dotted, arity);
                 if (qualifiedMatches.Count == 1) return qualifiedMatches[0];
                 if (qualifiedMatches.Count > 1) throw Ambiguous(name.Span, dotted, qualifiedMatches);
+
+                var nested = TryResolveNested(name.Segments, arity);
+                if (nested != null) return nested;
 
                 throw NotFound(name.Span, dotted, arity);
             }
@@ -110,6 +113,52 @@ namespace Ecs.Feval.Binding
             if (global != null) return global;
 
             throw NotFound(name.Span, simple, arity);
+        }
+
+        /// <summary>
+        /// Outer.Inner(.Deeper) chains: resolve the longest leading prefix to a type
+        /// (via full name or usings), then walk nested types for the remaining segments.
+        /// </summary>
+        private Type TryResolveNested(IReadOnlyList<string> segments, int arity)
+        {
+            for (var split = segments.Count - 1; split >= 1; split--)
+            {
+                var prefix = string.Join(".", segments.Take(split));
+                var outer = LookupWithArity(prefix, 0);
+                if (outer == null)
+                {
+                    var viaUsings = CollectUsingMatches(prefix, 0);
+                    if (viaUsings.Count == 1)
+                        outer = viaUsings[0];
+                }
+                if (outer == null)
+                {
+                    // simple-name prefix via usings (e.g. `LambdaLinqTests.Config`)
+                    if (split == 1)
+                    {
+                        var candidates = _types.LookupSimpleName(segments[0])
+                            .Where(t => !t.IsGenericTypeDefinition)
+                            .Where(t => t.Namespace == null || _imports.Usings.Contains(t.Namespace))
+                            .Distinct().ToList();
+                        if (candidates.Count == 1)
+                            outer = candidates[0];
+                    }
+                    if (outer == null)
+                        continue;
+                }
+
+                var current = outer;
+                for (var i = split; i < segments.Count && current != null; i++)
+                {
+                    var isLast = i == segments.Count - 1;
+                    var nestedName = isLast && arity > 0 ? $"{segments[i]}`{arity}" : segments[i];
+                    current = current.GetNestedType(nestedName,
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                }
+                if (current != null)
+                    return current;
+            }
+            return null;
         }
 
         private List<Type> CollectUsingMatches(string dotted, int arity)

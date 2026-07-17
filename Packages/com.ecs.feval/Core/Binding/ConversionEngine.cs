@@ -88,6 +88,15 @@ namespace Ecs.Feval.Binding
                 return true;
             }
 
+            // interpreted lambda → concrete delegate (Func/Action/Predicate/Comparison/…)
+            if (value.Value is Invocation.LambdaValue lambda)
+            {
+                if (!Invocation.DelegateBinder.IsCompatible(lambda, target))
+                    return false;
+                converted = Invocation.DelegateBinder.Bind(lambda, target);
+                return true;
+            }
+
             var source = value.Value.GetType();
             var underlyingTarget = Nullable.GetUnderlyingType(target) ?? target;
 

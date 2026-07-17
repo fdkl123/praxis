@@ -73,8 +73,16 @@ namespace Ecs.Feval.Evaluation
                     : null, declaredType ?? typeof(object));
 
             var value = EvaluateValue(declaration.Initializer, scope);
-            var type = declaredType ?? value.EffectiveType;
-            return (value.Value, type);
+            if (declaredType == null)
+                return (value.Value, value.EffectiveType);
+
+            // assignment conversion to the declared type (binds lambdas to delegate types,
+            // widens numerics: long x = 5 stores a long)
+            if (!ConversionEngine.TryImplicit(value, declaredType, out var converted))
+                throw new FevalBindException(ErrorCodes.NoConversion,
+                    $"cannot implicitly convert {(value.IsNull ? "null" : OverloadResolver.FriendlyName(value.EffectiveType))} to {OverloadResolver.FriendlyName(declaredType)}",
+                    declaration.Span);
+            return (converted, declaredType);
         }
 
         // ---------------------------------------------------------------- expressions
@@ -225,10 +233,22 @@ namespace Ecs.Feval.Evaluation
                 case ArrayCreationSyntax arrayCreation:
                     return EvaluateArrayCreation(arrayCreation, scope);
 
-                case LambdaSyntax _:
-                    throw new FevalRuntimeException(ErrorCodes.UnsupportedConstruct,
-                        "lambdas arrive with milestone Core-E (they parse today so call sites give good errors)",
-                        expression.Span);
+                case LambdaSyntax lambda:
+                {
+                    // capture the scope; the body runs interpreted per delegate invocation
+                    var captured = scope;
+                    object BodyRunner(object[] args)
+                    {
+                        var lambdaScope = new VariableScope(captured);
+                        for (var i = 0; i < lambda.Parameters.Count; i++)
+                            lambdaScope.Declare(lambda.Parameters[i],
+                                i < args.Length ? args[i] : null,
+                                i < args.Length ? args[i]?.GetType() : null);
+                        return EvaluateValue(lambda.Body, lambdaScope).Value;
+                    }
+                    var lambdaValue = new LambdaValue(lambda, captured, BodyRunner);
+                    return EvalValue.Of(lambdaValue, typeof(LambdaValue));
+                }
 
                 default:
                     throw new FevalRuntimeException(ErrorCodes.InternalError,
@@ -388,36 +408,116 @@ namespace Ecs.Feval.Evaluation
                     break;
                 }
                 case IdentifierNameSyntax identifier:
+                {
+                    // delegate-typed variable: dbl(3)
+                    var value = ResolveIdentifier(identifier, scope);
+                    if (!value.IsMeta && value.Value is Delegate del)
+                        return InvokeDelegate(del, invocation, scope);
+                    if (!value.IsMeta && value.Value is LambdaValue)
+                        throw new FevalBindException(ErrorCodes.UnknownIdentifier,
+                            $"'{identifier.Name}' is an unbound lambda — give it a delegate type first: Func<…> {identifier.Name} = …",
+                            identifier.Span);
                     throw new FevalBindException(ErrorCodes.UnknownIdentifier,
                         $"'{identifier.Name}' is not callable here — free functions don't exist; call a method on a type or instance",
                         identifier.Span);
+                }
                 default:
+                {
+                    // any expression producing a delegate is invocable: f.callbacks[0](x)
+                    var value = Evaluate(invocation.Target, scope);
+                    if (!value.IsMeta && value.Value is Delegate del)
+                        return InvokeDelegate(del, invocation, scope);
                     throw new FevalBindException(ErrorCodes.UnknownIdentifier,
                         "this expression is not callable", invocation.Target.Span);
+                }
             }
 
             if (nullConditionalShortCircuit)
                 return EvalValue.Null();
 
-            var arguments = EvaluateArguments(invocation.Arguments, scope, out var outArgs);
+            var arguments = EvaluateArguments(invocation.Arguments, scope, out var outArgs, out var argumentNames);
 
             var candidates = _binder.FindMethods(declaringType, methodName);
-            if (candidates.Count == 0)
+
+            // explicit type arguments: close matching generic definitions up front
+            if (candidates.Count > 0 && invocation.TypeArguments.Count > 0)
+                candidates = CloseGenericCandidates(candidates, invocation, methodName);
+
+            OverloadResolver.Match<MethodInfo> match = null;
+            FevalBindException instanceBindError = null;
+            if (candidates.Count > 0)
             {
+                try
+                {
+                    match = _overloads.Resolve<MethodInfo>(candidates, arguments,
+                        $"{declaringType.Name}.{methodName}", invocation.Span, argumentNames);
+                }
+                catch (FevalBindException ex) when (ex.Code == ErrorCodes.NoOverloadMatches)
+                {
+                    instanceBindError = ex; // extensions may still apply (C# lookup order)
+                }
+            }
+
+            object effectiveInstance = instance;
+            if (match == null && instance != null)
+            {
+                // extension method fallback: receiver becomes argument 0
+                var extensions = _context.Session.Types.Extensions
+                    .Lookup(methodName, declaringType, _context.Session.Imports);
+                if (extensions.Count > 0)
+                {
+                    var withReceiver = new List<EvalValue>(arguments.Count + 1)
+                    {
+                        EvalValue.Of(instance, declaringType),
+                    };
+                    withReceiver.AddRange(arguments);
+                    List<string> namesWithReceiver = null;
+                    if (argumentNames != null)
+                    {
+                        namesWithReceiver = new List<string>(argumentNames.Count + 1) { null };
+                        namesWithReceiver.AddRange(argumentNames);
+                    }
+                    try
+                    {
+                        match = _overloads.Resolve<MethodInfo>(extensions, withReceiver,
+                            methodName, invocation.Span, namesWithReceiver);
+                        effectiveInstance = null; // extensions are static
+                    }
+                    catch (FevalBindException)
+                    {
+                        // fall through to the original error below
+                    }
+                }
+            }
+
+            if (match == null)
+            {
+                if (instanceBindError != null)
+                    throw instanceBindError;
                 if (_binder.HasAnyMember(declaringType, methodName))
                     throw new FevalBindException(ErrorCodes.MemberNotFound,
                         $"'{methodName}' on {declaringType.Name} is not a method", invocation.Span);
                 throw _binder.MemberNotFound(declaringType, methodName, invocation.Span, IsIl2Cpp);
             }
 
-            // explicit type arguments: close matching generic definitions up front
-            if (invocation.TypeArguments.Count > 0)
-                candidates = CloseGenericCandidates(candidates, invocation, methodName);
-
-            var match = _overloads.Resolve<MethodInfo>(candidates, arguments, $"{declaringType.Name}.{methodName}", invocation.Span);
-            var result = InvokeChecked(match.Method, match.Method.IsStatic ? null : instance, match.CoercedArguments, invocation.Span);
+            var result = InvokeChecked(match.Method,
+                match.Method.IsStatic ? null : effectiveInstance, match.CoercedArguments, invocation.Span);
             WriteBackOutArgs(match.Method, match.CoercedArguments, outArgs, scope);
 
+            if (match.Method.ReturnType == typeof(void))
+                return EvalValue.Null(typeof(void));
+            return result.IsNull
+                ? EvalValue.Null(match.Method.ReturnType)
+                : EvalValue.Of(result.Value, match.Method.ReturnType);
+        }
+
+        private EvalValue InvokeDelegate(Delegate del, InvocationSyntax invocation, VariableScope scope)
+        {
+            var arguments = EvaluateArguments(invocation.Arguments, scope, out _, out var names);
+            var invokeMethod = del.GetType().GetMethod("Invoke");
+            var match = _overloads.Resolve<MethodInfo>(new List<MethodInfo> { invokeMethod },
+                arguments, del.GetType().Name, invocation.Span, names);
+            var result = InvokeChecked(match.Method, del, match.CoercedArguments, invocation.Span);
             if (match.Method.ReturnType == typeof(void))
                 return EvalValue.Null(typeof(void));
             return result.IsNull
@@ -463,14 +563,28 @@ namespace Ecs.Feval.Evaluation
         private List<EvalValue> EvaluateArguments(IReadOnlyList<ArgumentSyntax> argumentSyntaxes,
             VariableScope scope, out List<(int Index, string VarName)> outArgs)
         {
+            return EvaluateArguments(argumentSyntaxes, scope, out outArgs, out _);
+        }
+
+        private List<EvalValue> EvaluateArguments(IReadOnlyList<ArgumentSyntax> argumentSyntaxes,
+            VariableScope scope, out List<(int Index, string VarName)> outArgs, out List<string> names)
+        {
             outArgs = null;
+            names = null;
             var arguments = new List<EvalValue>(argumentSyntaxes.Count);
             for (var i = 0; i < argumentSyntaxes.Count; i++)
             {
                 var argument = argumentSyntaxes[i];
                 if (argument.Name != null)
-                    throw new FevalRuntimeException(ErrorCodes.UnsupportedConstruct,
-                        "named arguments arrive with milestone Core-E", argument.Span);
+                {
+                    if (names == null)
+                        names = new List<string>(new string[i]);
+                    names.Add(argument.Name);
+                }
+                else
+                {
+                    names?.Add(null);
+                }
 
                 switch (argument.PassMode)
                 {
@@ -877,20 +991,66 @@ namespace Ecs.Feval.Evaluation
 
         private EvalValue EvaluateObjectCreation(ObjectCreationSyntax creation, VariableScope scope)
         {
-            if (creation.Initializer != null)
-                throw new FevalRuntimeException(ErrorCodes.UnsupportedConstruct,
-                    "object/collection initializers arrive with milestone Core-E", creation.Initializer.Span);
-
             var type = _typeResolver.Resolve(creation.Type);
-            var arguments = EvaluateArguments(creation.Arguments, scope, out _);
+            var arguments = EvaluateArguments(creation.Arguments, scope, out _, out var names);
 
+            object instance;
             if (type.IsValueType && arguments.Count == 0)
-                return EvalValue.Of(Activator.CreateInstance(type), type);
+            {
+                instance = Activator.CreateInstance(type);
+            }
+            else
+            {
+                var constructors = _binder.FindConstructors(type);
+                var match = _overloads.Resolve<ConstructorInfo>(constructors, arguments,
+                    $"new {type.Name}", creation.Span, names);
+                instance = InvokeChecked(match.Method, null, match.CoercedArguments, creation.Span).Value;
+            }
 
-            var constructors = _binder.FindConstructors(type);
-            var match = _overloads.Resolve<ConstructorInfo>(constructors, arguments, $"new {type.Name}", creation.Span);
-            var result = InvokeChecked(match.Method, null, match.CoercedArguments, creation.Span);
-            return EvalValue.Of(result.Value, type);
+            if (creation.Initializer != null)
+                ApplyInitializer(instance, type, creation.Initializer, scope);
+
+            return EvalValue.Of(instance, type);
+        }
+
+        private void ApplyInitializer(object instance, Type type, InitializerSyntax initializer, VariableScope scope)
+        {
+            if (initializer.Kind == InitializerSyntax.InitializerKind.Object)
+            {
+                foreach (var entry in initializer.Entries)
+                {
+                    var value = EvaluateValue(entry.Value, scope);
+                    var property = _binder.FindProperty(type, entry.MemberName);
+                    if (property != null)
+                    {
+                        var location = new MemberLValue(property, instance, null);
+                        location.Set(value, entry.Value.Span);
+                        continue;
+                    }
+                    var field = _binder.FindField(type, entry.MemberName);
+                    if (field != null)
+                    {
+                        var location = new MemberLValue(field, instance, null);
+                        location.Set(value, entry.Value.Span);
+                        continue;
+                    }
+                    throw _binder.MemberNotFound(type, entry.MemberName, entry.Value.Span, IsIl2Cpp);
+                }
+                return;
+            }
+
+            // collection initializer: each element goes through Add(...)
+            var addMethods = _binder.FindMethods(type, "Add");
+            if (addMethods.Count == 0)
+                throw new FevalBindException(ErrorCodes.MemberNotFound,
+                    $"{type.Name} has no Add method — collection initializer not applicable", initializer.Span);
+            foreach (var entry in initializer.Entries)
+            {
+                var value = EvaluateValue(entry.Value, scope);
+                var match = _overloads.Resolve<MethodInfo>(addMethods,
+                    new List<EvalValue> { value }, $"{type.Name}.Add", entry.Value.Span);
+                InvokeChecked(match.Method, instance, match.CoercedArguments, entry.Value.Span);
+            }
         }
     }
 }

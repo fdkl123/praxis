@@ -41,7 +41,14 @@ namespace Ecs.Feval.Binding
             for (var i = 0; i < typeParams.Length; i++)
             {
                 if (!map.TryGetValue(typeParams[i], out closed[i]))
-                    return null; // incomplete inference
+                {
+                    // Pragmatic divergence from C#: type params only reachable through an
+                    // interpreted-lambda argument (Select's TResult) carry no runtime type
+                    // info — bind them to object. The interpreter works on runtime types,
+                    // so IEnumerable<object> chains keep composing; constraints that
+                    // reject object surface via the MakeGenericMethod catch below.
+                    closed[i] = typeof(object);
+                }
             }
 
             try

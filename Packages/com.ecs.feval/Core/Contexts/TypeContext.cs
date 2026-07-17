@@ -30,6 +30,11 @@ namespace Ecs.Feval.Contexts
         /// <summary>Bumped on every universe change; cache keys must include it.</summary>
         public int Version { get; private set; } = 1;
 
+        private Binding.ExtensionMethodCache _extensions;
+        /// <summary>Shared extension-method index (self-invalidates on Version changes).</summary>
+        public Binding.ExtensionMethodCache Extensions =>
+            _extensions ?? (_extensions = new Binding.ExtensionMethodCache(this));
+
         public TypeContext(IReflectionProvider provider, IEnumerable<Assembly> assemblies = null)
         {
             Provider = provider ?? new ClrReflectionProvider();
