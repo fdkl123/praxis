@@ -16,6 +16,10 @@ namespace Ecs.Feval.Unity
 
         public static bool IsRunning => s_instance != null;
         public static FevalRuntime Runtime => s_instance?.Runtime;
+        public static FevalServiceConfig CurrentConfig => s_instance?.Config;
+
+        /// <summary>Raised after the service starts (higher layers hook auto-install here).</summary>
+        public static event Action<FevalServiceConfig> OnStarted;
 
         public static FevalServiceBehaviour Start(FevalServiceConfig config = null)
         {
@@ -36,6 +40,7 @@ namespace Ecs.Feval.Unity
             s_instance.Configure(config);
 
             RegisterUnityDefaults(s_instance.Runtime);
+            OnStarted?.Invoke(config);
             return s_instance;
         }
 

@@ -1,13 +1,80 @@
+using System;
+using System.Linq;
 using UnityEditor;
+using UnityEditor.Build.Reporting;
 
 namespace Ecs.Feval.Editor
 {
-    /// <summary>Headless dev hooks: `Unity -batchmode -executeMethod Ecs.Feval.Editor.DevAutomation.EnterPlay`.</summary>
+    /// <summary>Headless dev hooks: `Unity -batchmode -executeMethod Ecs.Feval.Editor.DevAutomation.<Method>`.</summary>
     public static class DevAutomation
     {
         public static void EnterPlay()
         {
             EditorApplication.EnterPlaymode();
+        }
+
+        /// <summary>IL2CPP Android build of the sandbox (M3 verification).</summary>
+        public static void BuildAndroid()
+        {
+            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            PlayerSettings.SetApiCompatibilityLevel(BuildTargetGroup.Android, ApiCompatibilityLevel.NET_Standard);
+            PlayerSettings.applicationIdentifier = "com.ecs.feval2.sandbox";
+            EditorUserBuildSettings.development = true;
+
+            RunBuild("Builds/feval2-sandbox.apk", BuildTarget.Android, stripFeval: false);
+        }
+
+        /// <summary>Android build with FEVAL_DISABLE — verifies the package strips completely.</summary>
+        public static void BuildAndroidStripped()
+        {
+            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            EditorUserBuildSettings.development = false;
+
+            RunBuild("Builds/feval2-stripped.apk", BuildTarget.Android, stripFeval: true);
+        }
+
+        /// <summary>Creates the sandbox scene on first use (camera + light; DemoBootstrap self-installs).</summary>
+        private static string EnsureDemoScene()
+        {
+            const string path = "Assets/Scenes/Demo.unity";
+            if (System.IO.File.Exists(path))
+                return path;
+
+            var scene = UnityEditor.SceneManagement.EditorSceneManager.NewScene(
+                UnityEditor.SceneManagement.NewSceneSetup.DefaultGameObjects,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene, path);
+            return path;
+        }
+
+        private static void RunBuild(string outputPath, BuildTarget target, bool stripFeval)
+        {
+            var group = BuildPipeline.GetBuildTargetGroup(target);
+            var defines = PlayerSettings.GetScriptingDefineSymbolsForGroup(group)
+                .Split(';').Where(d => d.Length > 0 && d != "FEVAL_DISABLE").ToList();
+            if (stripFeval)
+                defines.Add("FEVAL_DISABLE");
+            PlayerSettings.SetScriptingDefineSymbolsForGroup(group, string.Join(";", defines));
+
+            var scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
+            if (scenes.Length == 0)
+                scenes = new[] { EnsureDemoScene() };
+
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = scenes,
+                locationPathName = outputPath,
+                target = target,
+                options = BuildOptions.None,
+            });
+
+            var summary = report.summary;
+            Console.WriteLine($"[Feval2Build] result={summary.result} size={summary.totalSize} errors={summary.totalErrors} output={outputPath}");
+            if (summary.result != BuildResult.Succeeded)
+                EditorApplication.Exit(1);
+            EditorApplication.Exit(0);
         }
     }
 }

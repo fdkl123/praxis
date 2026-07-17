@@ -1,11 +1,353 @@
+using Ecs.Feval.Transport.Discovery;
+using Ecs.Feval.Transport.Protocol;
+using Ecs.Feval.Transport.Tcp;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
 namespace Ecs.Feval.Cli;
 
-/// <summary>`feval2 mcp` — M0 stub; the MCP stdio server arrives with milestone M4.</summary>
+/// <summary>
+/// `feval2 mcp [--default-endpoint host:port]` — an MCP (Model Context Protocol) stdio
+/// server exposing the Unity embedded runtime to AI agents. Hand-rolled JSON-RPC over
+/// newline-delimited stdio: no console windows, structured errors, hard timeouts — the
+/// three pain points of the legacy PowerShell-wrapper workflow, eliminated by design.
+///
+/// Register with: claude mcp add feval2 -- feval2 mcp --default-endpoint 127.0.0.1:9977
+/// </summary>
 public static class McpCommand
 {
-    public static Task<int> RunAsync(string[] args)
+    private const string ProtocolVersion = "2024-11-05";
+
+    private static string s_defaultEndpoint = "127.0.0.1:" + ProtocolConstants.DefaultTcpPort;
+    private static readonly Dictionary<string, FevalClient> s_clients = new();
+
+    public static async Task<int> RunAsync(string[] args)
     {
-        Console.Error.WriteLine("mcp: not implemented yet (arrives with milestone M4).");
-        return Task.FromResult(1);
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--default-endpoint" && i + 1 < args.Length)
+                s_defaultEndpoint = args[++i];
+        }
+
+        string line;
+        while ((line = await Console.In.ReadLineAsync()) != null)
+        {
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
+
+            JObject request;
+            try
+            {
+                request = JObject.Parse(line);
+            }
+            catch (JsonException)
+            {
+                continue; // not JSON — ignore per stdio transport rules
+            }
+
+            var response = await HandleAsync(request);
+            if (response != null)
+                Console.WriteLine(response.ToString(Formatting.None));
+        }
+
+        foreach (var client in s_clients.Values)
+            client.Dispose();
+        return 0;
     }
+
+    private static async Task<JObject> HandleAsync(JObject request)
+    {
+        var method = request.Value<string>("method");
+        var id = request["id"];
+
+        // notifications (no id) never get responses
+        if (id == null)
+            return null;
+
+        try
+        {
+            var result = method switch
+            {
+                "initialize" => Initialize(),
+                "ping" => new JObject(),
+                "tools/list" => ToolsList(),
+                "tools/call" => await ToolsCallAsync((JObject)request["params"]),
+                _ => throw new McpMethodError(-32601, $"method '{method}' not found"),
+            };
+            return new JObject
+            {
+                ["jsonrpc"] = "2.0",
+                ["id"] = id,
+                ["result"] = result,
+            };
+        }
+        catch (McpMethodError ex)
+        {
+            return new JObject
+            {
+                ["jsonrpc"] = "2.0",
+                ["id"] = id,
+                ["error"] = new JObject { ["code"] = ex.Code, ["message"] = ex.Message },
+            };
+        }
+        catch (Exception ex)
+        {
+            return new JObject
+            {
+                ["jsonrpc"] = "2.0",
+                ["id"] = id,
+                ["error"] = new JObject { ["code"] = -32603, ["message"] = $"{ex.GetType().Name}: {ex.Message}" },
+            };
+        }
+    }
+
+    private sealed class McpMethodError : Exception
+    {
+        public int Code { get; }
+        public McpMethodError(int code, string message) : base(message) => Code = code;
+    }
+
+    // ---------------------------------------------------------------- handshake & tool list
+
+    private static JObject Initialize() => new()
+    {
+        ["protocolVersion"] = ProtocolVersion,
+        ["capabilities"] = new JObject { ["tools"] = new JObject() },
+        ["serverInfo"] = new JObject
+        {
+            ["name"] = "feval2",
+            ["version"] = "0.1.0",
+        },
+        ["instructions"] =
+            "Evaluate C# in a running Unity process (expressions, statements, control flow, LINQ; " +
+            "variables persist across calls). Use feval_discover to find devices, feval_eval to run code. " +
+            $"Default endpoint: {s_defaultEndpoint}.",
+    };
+
+    private static JObject ToolsList() => new()
+    {
+        ["tools"] = new JArray
+        {
+            Tool("feval_eval",
+                "Evaluate C# expressions/statements inside the running Unity process. Each string is one " +
+                "submission (may contain multiple ';'-separated statements, control flow, LINQ, lambdas). " +
+                "Session variables persist across calls.",
+                new JObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JObject
+                    {
+                        ["expressions"] = new JObject
+                        {
+                            ["type"] = "array",
+                            ["items"] = new JObject { ["type"] = "string" },
+                            ["description"] = "C# submissions to evaluate in order",
+                        },
+                        ["endpoint"] = new JObject
+                        {
+                            ["type"] = "string",
+                            ["description"] = "host:port of the Unity feval2 service (default: the --default-endpoint)",
+                        },
+                        ["timeout_ms"] = new JObject { ["type"] = "integer", ["description"] = "per-expression timeout, default 15000" },
+                    },
+                    ["required"] = new JArray("expressions"),
+                }),
+            Tool("feval_discover",
+                "Discover running feval2 endpoints on the LAN via UDP broadcast (Unity Editors and devices).",
+                new JObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JObject
+                    {
+                        ["timeout_ms"] = new JObject { ["type"] = "integer", ["description"] = "listen window, default 2000" },
+                    },
+                }),
+            Tool("feval_context_info",
+                "Server info for an endpoint: app, device, Unity version, platform, protocol version.",
+                new JObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JObject
+                    {
+                        ["endpoint"] = new JObject { ["type"] = "string", ["description"] = "host:port (default: the --default-endpoint)" },
+                    },
+                }),
+        },
+    };
+
+    private static JObject Tool(string name, string description, JObject schema) => new()
+    {
+        ["name"] = name,
+        ["description"] = description,
+        ["inputSchema"] = schema,
+    };
+
+    // ---------------------------------------------------------------- tool dispatch
+
+    private static async Task<JObject> ToolsCallAsync(JObject parameters)
+    {
+        var name = parameters?.Value<string>("name");
+        var arguments = parameters?["arguments"] as JObject ?? new JObject();
+
+        return name switch
+        {
+            "feval_eval" => await EvalToolAsync(arguments),
+            "feval_discover" => await DiscoverToolAsync(arguments),
+            "feval_context_info" => await ContextInfoToolAsync(arguments),
+            _ => throw new McpMethodError(-32602, $"unknown tool '{name}'"),
+        };
+    }
+
+    private static async Task<JObject> EvalToolAsync(JObject arguments)
+    {
+        var expressions = arguments["expressions"]?.ToObject<List<string>>();
+        if (expressions == null || expressions.Count == 0)
+            return ToolError("no expressions given");
+
+        var endpoint = arguments.Value<string>("endpoint") ?? s_defaultEndpoint;
+        var timeoutMs = arguments.Value<int?>("timeout_ms") ?? 15000;
+
+        FevalClient client;
+        try
+        {
+            client = await GetClientAsync(endpoint);
+        }
+        catch (Exception ex)
+        {
+            return ToolError($"cannot connect to {endpoint}: {ex.Message} — is Unity running with FevalService.Start()? Try feval_discover.");
+        }
+
+        var results = new JArray();
+        var anyFailed = false;
+        foreach (var expression in expressions)
+        {
+            try
+            {
+                var result = await client.EvaluateAsync(expression, timeoutMs);
+                anyFailed |= !result.Ok;
+                results.Add(new JObject
+                {
+                    ["expr"] = expression,
+                    ["ok"] = result.Ok,
+                    ["hasReturn"] = result.HasReturn,
+                    ["result"] = result.Result,
+                    ["resultType"] = result.ResultType,
+                    ["elapsedMs"] = result.ElapsedMs,
+                    ["error"] = result.Error == null
+                        ? null
+                        : new JObject
+                        {
+                            ["kind"] = result.Error.Kind,
+                            ["message"] = result.Error.Message,
+                            ["position"] = result.Error.Position,
+                        },
+                });
+            }
+            catch (Exception ex)
+            {
+                anyFailed = true;
+                s_clients.Remove(endpoint); // stale connection — reconnect next call
+                results.Add(new JObject
+                {
+                    ["expr"] = expression,
+                    ["ok"] = false,
+                    ["error"] = new JObject { ["kind"] = "Transport", ["message"] = ex.Message },
+                });
+            }
+        }
+
+        return ToolResult(new JObject
+        {
+            ["ok"] = !anyFailed,
+            ["endpoint"] = endpoint,
+            ["results"] = results,
+        }, isError: false);
+    }
+
+    private static async Task<JObject> DiscoverToolAsync(JObject arguments)
+    {
+        var timeoutMs = arguments.Value<int?>("timeout_ms") ?? 2000;
+        var found = await FevalDiscovery.DiscoverAsync(timeoutMs);
+        return ToolResult(new JObject
+        {
+            ["devices"] = new JArray(found.Select(a => new JObject
+            {
+                ["endpoint"] = $"{a.Ip}:{a.Port}",
+                ["device"] = a.Device,
+                ["app"] = a.App,
+                ["platform"] = a.Platform,
+            })),
+            ["hint"] = found.Count == 0
+                ? "nothing found — UDP may be blocked; enter the endpoint manually or run `feval2 discover --scan CIDR`"
+                : null,
+        }, isError: false);
+    }
+
+    private static async Task<JObject> ContextInfoToolAsync(JObject arguments)
+    {
+        var endpoint = arguments.Value<string>("endpoint") ?? s_defaultEndpoint;
+        FevalClient client;
+        try
+        {
+            client = await GetClientAsync(endpoint);
+        }
+        catch (Exception ex)
+        {
+            return ToolError($"cannot connect to {endpoint}: {ex.Message}");
+        }
+
+        var hello = client.ServerHello;
+        return ToolResult(new JObject
+        {
+            ["endpoint"] = endpoint,
+            ["app"] = hello.App,
+            ["appVersion"] = hello.AppVersion,
+            ["device"] = hello.Device,
+            ["unity"] = hello.UnityVersion,
+            ["platform"] = hello.Platform,
+            ["pid"] = hello.Pid,
+            ["protocolVersion"] = hello.Version,
+            ["tokenRequired"] = hello.TokenRequired,
+        }, isError: false);
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private static async Task<FevalClient> GetClientAsync(string endpoint)
+    {
+        if (s_clients.TryGetValue(endpoint, out var cached))
+        {
+            if (cached.IsConnected && await cached.PingAsync(2000))
+                return cached;
+            cached.Dispose();
+            s_clients.Remove(endpoint);
+        }
+
+        if (!EvalCommand.TryParseEndpoint(endpoint, out var host, out var port, out var error))
+            throw new ArgumentException(error);
+
+        var client = new FevalClient();
+        await client.ConnectAsync(host, port);
+        s_clients[endpoint] = client;
+        return client;
+    }
+
+    private static JObject ToolResult(JObject payload, bool isError) => new()
+    {
+        ["content"] = new JArray
+        {
+            new JObject
+            {
+                ["type"] = "text",
+                ["text"] = payload.ToString(Formatting.Indented),
+            },
+        },
+        ["isError"] = isError,
+    };
+
+    private static JObject ToolError(string message) => ToolResult(new JObject
+    {
+        ["ok"] = false,
+        ["error"] = message,
+    }, isError: true);
 }

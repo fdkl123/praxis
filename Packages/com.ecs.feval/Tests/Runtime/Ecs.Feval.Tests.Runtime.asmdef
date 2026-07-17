@@ -5,6 +5,8 @@
         "Ecs.Feval.Core",
         "Ecs.Feval.Transport",
         "Ecs.Feval.UnityBridge",
+        "Ecs.Feval.Console",
+        "Unity.TextMeshPro",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

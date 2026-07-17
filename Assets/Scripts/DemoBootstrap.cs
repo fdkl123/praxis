@@ -1,8 +1,8 @@
-using Ecs.Feval.Unity;
 using UnityEngine;
 
 /// <summary>
-/// Sandbox bootstrap: starts the Feval2 service and spawns a few objects to poke at.
+/// Sandbox bootstrap: starts the Feval2 service (with the in-game console) and spawns
+/// a few objects to poke at. Wrapped in FEVAL_DISABLE so the strip check compiles.
 /// </summary>
 public sealed class DemoBootstrap : MonoBehaviour
 {
@@ -19,7 +19,12 @@ public sealed class DemoBootstrap : MonoBehaviour
         DontDestroyOnLoad(go);
         Instance = go.AddComponent<DemoBootstrap>();
 
-        FevalService.Start();
+#if !FEVAL_DISABLE
+        Ecs.Feval.Unity.FevalService.Start(new Ecs.Feval.Unity.FevalServiceConfig
+        {
+            InstallConsole = true,
+        });
+#endif
 
         var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
         cube.name = "DemoCube";
