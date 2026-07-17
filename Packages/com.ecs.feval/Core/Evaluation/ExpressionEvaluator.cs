@@ -6,6 +6,7 @@ using System.Text;
 using Ecs.Feval.Binding;
 using Ecs.Feval.Contexts;
 using Ecs.Feval.Errors;
+using Ecs.Feval.Invocation;
 using Ecs.Feval.Syntax;
 using Ecs.Feval.Text;
 
@@ -17,7 +18,7 @@ namespace Ecs.Feval.Evaluation
     /// Operator coverage beyond arithmetic, lvalues beyond variables, control flow, generics,
     /// and lambdas land in Core-B/C/D/E respectively — each currently raises a targeted error.
     /// </summary>
-    public sealed class ExpressionEvaluator
+    public sealed partial class ExpressionEvaluator
     {
         private readonly EvaluationContext _context;
         private readonly TypeResolver _typeResolver;
@@ -34,50 +35,30 @@ namespace Ecs.Feval.Evaluation
 
         // ---------------------------------------------------------------- submission
 
+        private bool _hasValue;
+        private EvalValue _lastValue;
+
         /// <summary>Runs a submission against the given scope; result = last value-producing statement.</summary>
         public EvaluationResult Run(SubmissionSyntax submission, VariableScope scope)
         {
-            var hasValue = false;
-            EvalValue last = default;
+            _hasValue = false;
+            _lastValue = default;
 
             foreach (var statement in submission.Statements)
             {
-                switch (statement)
-                {
-                    case UsingDirectiveSyntax usingDirective:
-                        _context.Session.Imports.Add(usingDirective.Namespace);
-                        break;
-
-                    case VariableDeclarationSyntax declaration:
-                    {
-                        var (value, type) = EvaluateDeclaration(declaration, scope);
-                        scope.Declare(declaration.Name, value, type);
-                        break;
-                    }
-
-                    case ExpressionStatementSyntax expressionStatement:
-                    {
-                        var value = Evaluate(expressionStatement.Expression, scope);
-                        if (value.IsMeta)
-                            throw new FevalBindException(ErrorCodes.UnknownIdentifier,
-                                $"'{value.Meta}' is not a value", expressionStatement.Span);
-                        last = value;
-                        hasValue = !(value.Value == null && value.StaticType == typeof(void));
-                        break;
-                    }
-
-                    default:
-                        throw new FevalRuntimeException(ErrorCodes.UnsupportedConstruct,
-                            "control-flow statements arrive with milestone Core-C", statement.Span);
-                }
+                var signal = ExecuteStatement(statement, scope);
+                if (signal != ControlSignal.Normal)
+                    throw new FevalRuntimeException(ErrorCodes.UnsupportedConstruct,
+                        $"'{(signal == ControlSignal.Break ? "break" : "continue")}' used outside a loop",
+                        statement.Span);
             }
 
-            if (!hasValue)
+            if (!_hasValue)
                 return EvaluationResult.Void();
 
-            scope.Declare(VariableScope.AnswerVariable, last.Value, last.EffectiveType);
-            var formatted = _context.Session.Runtime.Formatters.Format(last.Value);
-            return EvaluationResult.WithValue(last.Value, last.EffectiveType, formatted);
+            scope.Declare(VariableScope.AnswerVariable, _lastValue.Value, _lastValue.EffectiveType);
+            var formatted = _context.Session.Runtime.Formatters.Format(_lastValue.Value);
+            return EvaluationResult.WithValue(_lastValue.Value, _lastValue.EffectiveType, formatted);
         }
 
         private (object Value, Type Type) EvaluateDeclaration(VariableDeclarationSyntax declaration, VariableScope scope)
@@ -139,10 +120,48 @@ namespace Ecs.Feval.Evaluation
                     return EvaluateUnary(unary, scope);
 
                 case BinarySyntax binary:
-                    return Operators.Binary(binary.Operator,
-                        EvaluateValue(binary.Left, scope),
-                        EvaluateValue(binary.Right, scope),
-                        binary.OperatorSpan);
+                {
+                    // short-circuit operators: the right side must stay unevaluated
+                    switch (binary.Operator)
+                    {
+                        case BinaryOperator.LogicalAnd:
+                        {
+                            var left = EvaluateValue(binary.Left, scope);
+                            if (!(left.Value is bool leftBool))
+                                throw new FevalBindException(ErrorCodes.OperatorNotDefined,
+                                    $"operator '&&' requires bool operands, got {left.EffectiveType.Name}", binary.OperatorSpan);
+                            if (!leftBool) return EvalValue.Of(false);
+                            var right = EvaluateValue(binary.Right, scope);
+                            if (!(right.Value is bool rightBool))
+                                throw new FevalBindException(ErrorCodes.OperatorNotDefined,
+                                    $"operator '&&' requires bool operands, got {right.EffectiveType.Name}", binary.OperatorSpan);
+                            return EvalValue.Of(rightBool);
+                        }
+                        case BinaryOperator.LogicalOr:
+                        {
+                            var left = EvaluateValue(binary.Left, scope);
+                            if (!(left.Value is bool leftBool))
+                                throw new FevalBindException(ErrorCodes.OperatorNotDefined,
+                                    $"operator '||' requires bool operands, got {left.EffectiveType.Name}", binary.OperatorSpan);
+                            if (leftBool) return EvalValue.Of(true);
+                            var right = EvaluateValue(binary.Right, scope);
+                            if (!(right.Value is bool rightBool))
+                                throw new FevalBindException(ErrorCodes.OperatorNotDefined,
+                                    $"operator '||' requires bool operands, got {right.EffectiveType.Name}", binary.OperatorSpan);
+                            return EvalValue.Of(rightBool);
+                        }
+                        case BinaryOperator.Coalesce:
+                        {
+                            var left = EvaluateValue(binary.Left, scope);
+                            return left.IsNull ? EvaluateValue(binary.Right, scope) : left;
+                        }
+                        default:
+                            return Operators.Binary(binary.Operator,
+                                EvaluateValue(binary.Left, scope),
+                                EvaluateValue(binary.Right, scope),
+                                binary.OperatorSpan);
+                    }
+                }
 
                 case InterpolatedStringSyntax interpolated:
                     return EvaluateInterpolatedString(interpolated, scope);
@@ -163,16 +182,48 @@ namespace Ecs.Feval.Evaluation
                 case AssignmentSyntax assignment:
                     return EvaluateAssignment(assignment, scope);
 
-                case ConditionalSyntax _:
-                case CastSyntax _:
-                case IsSyntax _:
-                case AsSyntax _:
-                case DefaultSyntax _:
-                case NameOfSyntax _:
-                case ArrayCreationSyntax _:
-                    throw new FevalRuntimeException(ErrorCodes.UnsupportedConstruct,
-                        $"{expression.GetType().Name.Replace("Syntax", "")} evaluation arrives with milestone Core-B",
-                        expression.Span);
+                case ConditionalSyntax conditional:
+                {
+                    var condition = EvaluateValue(conditional.Condition, scope);
+                    if (!(condition.Value is bool conditionBool))
+                        throw new FevalBindException(ErrorCodes.NoConversion,
+                            $"ternary condition must be bool, got {(condition.IsNull ? "null" : condition.EffectiveType.Name)}",
+                            conditional.Condition.Span);
+                    return conditionBool
+                        ? EvaluateValue(conditional.WhenTrue, scope)
+                        : EvaluateValue(conditional.WhenFalse, scope);
+                }
+
+                case CastSyntax cast:
+                    return ConversionEngine.Cast(EvaluateValue(cast.Expression, scope),
+                        _typeResolver.Resolve(cast.Type), cast.Span);
+
+                case IsSyntax isExpression:
+                {
+                    var value = EvaluateValue(isExpression.Expression, scope);
+                    var type = _typeResolver.Resolve(isExpression.Type);
+                    var matches = ConversionEngine.IsInstance(value, type);
+                    if (matches && isExpression.DeclaredName != null)
+                        scope.Declare(isExpression.DeclaredName, value.Value, type);
+                    return EvalValue.Of(matches);
+                }
+
+                case AsSyntax asExpression:
+                    return ConversionEngine.As(EvaluateValue(asExpression.Expression, scope),
+                        _typeResolver.Resolve(asExpression.Type), asExpression.Span);
+
+                case DefaultSyntax defaultExpression:
+                {
+                    var type = _typeResolver.Resolve(defaultExpression.Type);
+                    var value = ConversionEngine.DefaultOf(type);
+                    return value == null ? EvalValue.Null(type) : EvalValue.Of(value, type);
+                }
+
+                case NameOfSyntax nameOf:
+                    return EvalValue.Of(NameOfText(nameOf.Expression, nameOf.Span));
+
+                case ArrayCreationSyntax arrayCreation:
+                    return EvaluateArrayCreation(arrayCreation, scope);
 
                 case LambdaSyntax _:
                     throw new FevalRuntimeException(ErrorCodes.UnsupportedConstruct,
@@ -498,21 +549,14 @@ namespace Ecs.Feval.Evaluation
 
         private EvalValue EvaluateIncrement(UnarySyntax unary, VariableScope scope)
         {
-            if (!(unary.Operand is IdentifierNameSyntax identifier))
-                throw new FevalRuntimeException(ErrorCodes.UnsupportedConstruct,
-                    "++/-- currently supports variables only (member/indexer targets arrive with Core-B)", unary.Span);
+            var location = BuildLValue(unary.Operand, scope);
+            var current = location.Get();
 
-            var current = ResolveIdentifier(identifier, scope);
-            if (current.IsMeta)
-                throw new FevalBindException(ErrorCodes.InvalidAssignmentTarget,
-                    $"cannot increment {current.Meta}", unary.Span);
-
-            var one = EvalValue.Of(1);
             var op = unary.Operator == UnaryOperator.PreIncrement || unary.Operator == UnaryOperator.PostIncrement
                 ? BinaryOperator.Add
                 : BinaryOperator.Subtract;
-            var updated = Operators.Binary(op, current, one, unary.Span);
-            scope.TryAssign(identifier.Name, updated.Value);
+            var updated = Operators.Binary(op, current, EvalValue.Of(1), unary.Span);
+            location.Set(updated, unary.Span);
 
             var isPre = unary.Operator == UnaryOperator.PreIncrement || unary.Operator == UnaryOperator.PreDecrement;
             return isPre ? updated : current;
@@ -520,25 +564,231 @@ namespace Ecs.Feval.Evaluation
 
         private EvalValue EvaluateAssignment(AssignmentSyntax assignment, VariableScope scope)
         {
-            if (!(assignment.Target is IdentifierNameSyntax identifier))
-                throw new FevalRuntimeException(ErrorCodes.UnsupportedConstruct,
-                    "member and indexer assignment arrive with milestone Core-B", assignment.Span);
+            var location = BuildLValue(assignment.Target, scope);
 
             EvalValue newValue;
-            if (assignment.Operator == AssignmentOperator.Assign)
+            switch (assignment.Operator)
             {
-                newValue = EvaluateValue(assignment.Value, scope);
-            }
-            else
-            {
-                var current = ResolveIdentifier(identifier, scope);
-                var operand = EvaluateValue(assignment.Value, scope);
-                newValue = Operators.Binary(ToBinaryOperator(assignment.Operator, assignment.Span), current, operand, assignment.Span);
+                case AssignmentOperator.Assign:
+                    newValue = EvaluateValue(assignment.Value, scope);
+                    break;
+                case AssignmentOperator.Coalesce:
+                {
+                    var current = location.Get();
+                    if (!current.IsNull)
+                        return current;
+                    newValue = EvaluateValue(assignment.Value, scope);
+                    break;
+                }
+                default:
+                {
+                    var current = location.Get();
+                    var operand = EvaluateValue(assignment.Value, scope);
+                    newValue = Operators.Binary(ToBinaryOperator(assignment.Operator, assignment.Span),
+                        current, operand, assignment.Span);
+                    break;
+                }
             }
 
-            if (!scope.TryAssign(identifier.Name, newValue.Value))
-                scope.Declare(identifier.Name, newValue.Value, newValue.EffectiveType); // REPL convenience: x = 1 declares
+            location.Set(newValue, assignment.Span);
             return newValue;
+        }
+
+        /// <summary>
+        /// Builds the assignable-location chain for an assignment target. Value-type owners
+        /// get a write-back link so `transform.position.x = 5` reaches the real Transform.
+        /// </summary>
+        private LValue BuildLValue(ExpressionSyntax target, VariableScope scope)
+        {
+            switch (target)
+            {
+                case IdentifierNameSyntax identifier:
+                {
+                    scope.TryGet(identifier.Name, out _, out var staticType);
+                    return new VariableLValue(scope, identifier.Name, staticType);
+                }
+
+                case ParenthesizedSyntax parenthesized:
+                    return BuildLValue(parenthesized.Expression, scope);
+
+                case MemberAccessSyntax member:
+                {
+                    // owner: lvalue chain when the owner is itself assignable AND a struct
+                    // (write-back); plain evaluation otherwise
+                    LValue ownerWriteBack = null;
+                    object instance = null;
+                    Type declaringType;
+
+                    var ownerIsLValueShaped = member.Target is IdentifierNameSyntax ||
+                                              member.Target is MemberAccessSyntax ||
+                                              member.Target is ElementAccessSyntax ||
+                                              member.Target is ParenthesizedSyntax;
+
+                    var ownerValue = Evaluate(member.Target, scope);
+                    if (ownerValue.Meta is TypeSymbol typeSymbol)
+                    {
+                        declaringType = typeSymbol.Type;
+                    }
+                    else if (ownerValue.Meta is NamespaceSymbol)
+                    {
+                        throw new FevalBindException(ErrorCodes.InvalidAssignmentTarget,
+                            "cannot assign into a namespace", member.Span);
+                    }
+                    else
+                    {
+                        if (ownerValue.IsNull)
+                            throw new FevalRuntimeException(ErrorCodes.NullReference,
+                                $"cannot assign '.{member.Name}' on a null value", member.Span);
+                        instance = ownerValue.Value;
+                        declaringType = ownerValue.EffectiveType;
+                        if (declaringType.IsValueType && ownerIsLValueShaped)
+                            ownerWriteBack = BuildLValue(member.Target, scope);
+                    }
+
+                    var property = _binder.FindProperty(declaringType, member.Name);
+                    if (property != null)
+                        return new MemberLValue(property, instance, ownerWriteBack);
+                    var field = _binder.FindField(declaringType, member.Name);
+                    if (field != null)
+                        return new MemberLValue(field, instance, ownerWriteBack);
+                    if (_binder.FindMethods(declaringType, member.Name).Count > 0)
+                        throw _binder.MethodUsedAsValue(declaringType, member.Name, member.NameSpan);
+                    throw _binder.MemberNotFound(declaringType, member.Name, member.NameSpan, IsIl2Cpp);
+                }
+
+                case ElementAccessSyntax element:
+                {
+                    var owner = EvaluateValue(element.Target, scope);
+                    if (owner.IsNull)
+                        throw new FevalRuntimeException(ErrorCodes.NullReference,
+                            "cannot index-assign into a null value", element.Span);
+
+                    var indices = EvaluateArguments(element.Arguments, scope, out _);
+
+                    if (owner.Value is Array array)
+                        return IndexerLValue.ForArray(array, indices);
+
+                    var indexers = _binder.FindIndexers(owner.EffectiveType);
+                    var accessors = new List<PropertyInfo>();
+                    foreach (var indexer in indexers)
+                        if (indexer.SetMethod != null || indexer.GetMethod != null)
+                            accessors.Add(indexer);
+                    if (accessors.Count == 0)
+                        throw new FevalBindException(ErrorCodes.MemberNotFound,
+                            $"type {owner.EffectiveType.Name} has no indexer", element.Span);
+
+                    // pick the indexer overload via its accessor parameters
+                    var setters = new List<MethodInfo>();
+                    foreach (var accessor in accessors)
+                        if (accessor.SetMethod != null)
+                            setters.Add(accessor.SetMethod);
+
+                    if (setters.Count == 0)
+                        throw new FevalBindException(ErrorCodes.ReadOnlyTarget,
+                            $"indexer on {owner.EffectiveType.Name} is read-only", element.Span);
+
+                    // match on index parameters only (setter has a trailing value param)
+                    PropertyInfo chosen = null;
+                    object[] coerced = null;
+                    foreach (var accessor in accessors)
+                    {
+                        if (accessor.SetMethod == null) continue;
+                        var indexParams = accessor.GetIndexParameters();
+                        if (indexParams.Length != indices.Count) continue;
+                        var candidate = new object[indices.Count];
+                        var ok = true;
+                        for (var i = 0; i < indices.Count; i++)
+                        {
+                            if (!ConversionEngine.TryImplicit(indices[i], indexParams[i].ParameterType, out candidate[i]))
+                            {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        if (ok)
+                        {
+                            chosen = accessor;
+                            coerced = candidate;
+                            break;
+                        }
+                    }
+                    if (chosen == null)
+                        throw new FevalBindException(ErrorCodes.NoOverloadMatches,
+                            $"no indexer on {owner.EffectiveType.Name} accepts these index arguments", element.Span);
+
+                    return IndexerLValue.ForIndexer(owner.Value, chosen, coerced);
+                }
+
+                default:
+                    throw new FevalBindException(ErrorCodes.InvalidAssignmentTarget,
+                        "the assignment target must be a variable, member, or indexer", target.Span);
+            }
+        }
+
+        private string NameOfText(ExpressionSyntax expression, TextSpan span) => expression switch
+        {
+            IdentifierNameSyntax identifier => identifier.Name,
+            MemberAccessSyntax member => member.Name,
+            _ => throw new FevalBindException(ErrorCodes.UnsupportedConstruct,
+                "nameof requires an identifier or member access", span),
+        };
+
+        private EvalValue EvaluateArrayCreation(ArrayCreationSyntax creation, VariableScope scope)
+        {
+            Type elementType = null;
+            if (creation.ElementType != null)
+                elementType = _typeResolver.Resolve(creation.ElementType);
+
+            if (creation.Length != null)
+            {
+                var length = (int)NumericConversions.ChangeType(
+                    EvaluateValue(creation.Length, scope).Value, typeof(int));
+                var array = Array.CreateInstance(elementType, length);
+                if (creation.Initializer != null)
+                    FillArray(array, elementType, creation.Initializer, scope, creation.Span);
+                return EvalValue.Of(array, array.GetType());
+            }
+
+            // initializer-driven: new T[]{...} or new[]{...} (element type from the first element)
+            var elements = creation.Initializer ?? Array.Empty<ExpressionSyntax>();
+            var values = new List<EvalValue>(elements.Count);
+            foreach (var element in elements)
+                values.Add(EvaluateValue(element, scope));
+
+            if (elementType == null)
+            {
+                if (values.Count == 0)
+                    throw new FevalBindException(ErrorCodes.UnknownType,
+                        "cannot infer the element type of an empty 'new[] {}' — specify it: new T[0]", creation.Span);
+                elementType = values[0].EffectiveType;
+            }
+
+            var result = Array.CreateInstance(elementType, values.Count);
+            for (var i = 0; i < values.Count; i++)
+            {
+                if (!ConversionEngine.TryImplicit(values[i], elementType, out var converted))
+                    throw new FevalBindException(ErrorCodes.NoConversion,
+                        $"array element {i} ({values[i].EffectiveType.Name}) does not convert to {OverloadResolver.FriendlyName(elementType)}",
+                        creation.Span);
+                result.SetValue(converted, i);
+            }
+            return EvalValue.Of(result, result.GetType());
+        }
+
+        private void FillArray(Array array, Type elementType, IReadOnlyList<ExpressionSyntax> elements,
+            VariableScope scope, TextSpan span)
+        {
+            if (elements.Count != array.Length)
+                throw new FevalBindException(ErrorCodes.NoConversion,
+                    $"initializer has {elements.Count} elements but the array length is {array.Length}", span);
+            for (var i = 0; i < elements.Count; i++)
+            {
+                var value = EvaluateValue(elements[i], scope);
+                if (!ConversionEngine.TryImplicit(value, elementType, out var converted))
+                    throw new FevalBindException(ErrorCodes.NoConversion,
+                        $"array element {i} does not convert to {OverloadResolver.FriendlyName(elementType)}", span);
+                array.SetValue(converted, i);
+            }
         }
 
         private static BinaryOperator ToBinaryOperator(AssignmentOperator op, TextSpan span) => op switch
