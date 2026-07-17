@@ -378,9 +378,17 @@ namespace Ecs.Feval.Syntax
                 {
                     if (TryScanParenthesizedLambda(out var lambda))
                         return lambda;
-                    // cast is handled at the unary level; here '(' is grouping
+                    // cast is handled at the unary level; here '(' is grouping or a tuple
                     var open = Advance();
                     var inner = ParseExpression();
+                    if (Current.Kind == TokenKind.Comma)
+                    {
+                        var elements = new List<ExpressionSyntax> { inner };
+                        while (TryMatch(TokenKind.Comma))
+                            elements.Add(ParseExpression());
+                        var tupleClose = Expect(TokenKind.CloseParen, "')'");
+                        return new TupleSyntax(TextSpan.Between(open.Span, tupleClose.Span), elements);
+                    }
                     var close = Expect(TokenKind.CloseParen, "')'");
                     return new ParenthesizedSyntax(TextSpan.Between(open.Span, close.Span), inner);
                 }

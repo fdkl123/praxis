@@ -233,6 +233,26 @@ namespace Ecs.Feval.Evaluation
                 case ArrayCreationSyntax arrayCreation:
                     return EvaluateArrayCreation(arrayCreation, scope);
 
+                case TupleSyntax tuple:
+                {
+                    if (tuple.Elements.Count > 8)
+                        throw new FevalRuntimeException(ErrorCodes.UnsupportedConstruct,
+                            "tuples with more than 8 elements are not supported", tuple.Span);
+                    var values = new object[tuple.Elements.Count];
+                    var types = new Type[tuple.Elements.Count];
+                    for (var i = 0; i < tuple.Elements.Count; i++)
+                    {
+                        var element = EvaluateValue(tuple.Elements[i], scope);
+                        values[i] = element.Value;
+                        types[i] = element.EffectiveType;
+                    }
+                    var create = typeof(ValueTuple).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                        .First(m => m.Name == "Create" && m.GetGenericArguments().Length == types.Length);
+                    var closed = create.MakeGenericMethod(types);
+                    var result = closed.Invoke(null, values);
+                    return EvalValue.Of(result, result.GetType());
+                }
+
                 case LambdaSyntax lambda:
                 {
                     // capture the scope; the body runs interpreted per delegate invocation
@@ -265,6 +285,11 @@ namespace Ecs.Feval.Evaluation
             if (scope.TryGet(name, out var value, out var staticType))
                 return value == null ? EvalValue.Null(staticType) : EvalValue.Of(value, staticType);
 
+            // zero-arg builtins auto-invoke on bare reference (old-feval papercut fixed)
+            var builtin = EvaluateBuiltin(name, scope);
+            if (builtin != null)
+                return builtin.Value;
+
             // type via usings / global
             var session = _context.Session;
             var candidates = new List<Type>();
@@ -291,6 +316,36 @@ namespace Ecs.Feval.Evaluation
             throw new FevalBindException(ErrorCodes.UnknownIdentifier,
                 $"'{name}' is not a variable, type, or namespace — check spelling and usings (current: {string.Join(", ", session.Imports.Usings)})",
                 identifier.Span);
+        }
+
+        /// <summary>Session-introspection builtins: vars / usings / help.</summary>
+        private EvalValue? EvaluateBuiltin(string name, VariableScope scope)
+        {
+            switch (name)
+            {
+                case "vars":
+                {
+                    var sb = new StringBuilder();
+                    foreach (var varName in scope.AllNames())
+                    {
+                        scope.TryGet(varName, out var v, out var t);
+                        sb.Append(varName).Append(" : ")
+                          .Append(Binding.OverloadResolver.FriendlyName(v?.GetType() ?? t))
+                          .Append(" = ").Append(v ?? "null").Append('\n');
+                    }
+                    return EvalValue.Of(sb.Length > 0 ? sb.ToString().TrimEnd('\n') : "(no variables)");
+                }
+                case "usings":
+                    return EvalValue.Of(string.Join("\n", _context.Session.Imports.Usings));
+                case "help":
+                    return EvalValue.Of(
+                        "Feval2 " + FevalRuntimeInfo.Version + " — C# expressions & statements against live state\n" +
+                        "  var x = …; x.Member; obj.Method(…); if/for/foreach/while; LINQ with lambdas\n" +
+                        "  vars / usings   session introspection      ans   last result\n" +
+                        "  `expr           verbose dump               using Some.Namespace");
+                default:
+                    return null;
+            }
         }
 
         private EvalValue EvaluateMemberAccess(MemberAccessSyntax member, VariableScope scope)

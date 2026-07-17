@@ -363,6 +363,17 @@ namespace Ecs.Feval.Syntax
         }
     }
 
+    /// <summary>Tuple literal (1, "a") — ValueTuple at runtime.</summary>
+    public sealed class TupleSyntax : ExpressionSyntax
+    {
+        public IReadOnlyList<ExpressionSyntax> Elements { get; }
+
+        public TupleSyntax(TextSpan span, IReadOnlyList<ExpressionSyntax> elements) : base(span)
+        {
+            Elements = elements;
+        }
+    }
+
     public sealed class ParenthesizedSyntax : ExpressionSyntax
     {
         public ExpressionSyntax Expression { get; }

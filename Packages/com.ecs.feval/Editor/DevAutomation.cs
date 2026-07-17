@@ -13,9 +13,28 @@ namespace Ecs.Feval.Editor
             EditorApplication.EnterPlaymode();
         }
 
+        /// <summary>
+        /// Batch mode doesn't inherit the per-user "use embedded SDK/NDK/JDK" preferences —
+        /// point the toolchain at the editor-bundled copies explicitly.
+        /// </summary>
+        private static void ConfigureAndroidToolchain()
+        {
+            var playbackEngines = System.IO.Path.Combine(
+                EditorApplication.applicationContentsPath, "PlaybackEngines", "AndroidPlayer");
+            UnityEditor.Android.AndroidExternalToolsSettings.sdkRootPath =
+                System.IO.Path.Combine(playbackEngines, "SDK");
+            UnityEditor.Android.AndroidExternalToolsSettings.ndkRootPath =
+                System.IO.Path.Combine(playbackEngines, "NDK");
+            UnityEditor.Android.AndroidExternalToolsSettings.jdkRootPath =
+                System.IO.Path.Combine(playbackEngines, "OpenJDK");
+            UnityEditor.Android.AndroidExternalToolsSettings.gradlePath =
+                System.IO.Path.Combine(playbackEngines, "Tools", "gradle");
+        }
+
         /// <summary>IL2CPP Android build of the sandbox (M3 verification).</summary>
         public static void BuildAndroid()
         {
+            ConfigureAndroidToolchain();
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.SetApiCompatibilityLevel(BuildTargetGroup.Android, ApiCompatibilityLevel.NET_Standard);
@@ -28,6 +47,7 @@ namespace Ecs.Feval.Editor
         /// <summary>Android build with FEVAL_DISABLE — verifies the package strips completely.</summary>
         public static void BuildAndroidStripped()
         {
+            ConfigureAndroidToolchain();
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             EditorUserBuildSettings.development = false;
