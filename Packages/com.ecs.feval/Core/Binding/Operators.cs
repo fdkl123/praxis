@@ -101,10 +101,247 @@ namespace Ecs.Feval.Binding
                 case BinaryOperator.Modulo:
                     return Arithmetic(op, left, right, span);
 
+                case BinaryOperator.Equal:
+                    return EvalValue.Of(AreEqual(left, right, span));
+                case BinaryOperator.NotEqual:
+                    return EvalValue.Of(!AreEqual(left, right, span));
+
+                case BinaryOperator.LessThan:
+                case BinaryOperator.GreaterThan:
+                case BinaryOperator.LessThanOrEqual:
+                case BinaryOperator.GreaterThanOrEqual:
+                    return Relational(op, left, right, span);
+
+                case BinaryOperator.BitwiseAnd:
+                case BinaryOperator.BitwiseOr:
+                case BinaryOperator.BitwiseXor:
+                    return Bitwise(op, left, right, span);
+
+                case BinaryOperator.LeftShift:
+                case BinaryOperator.RightShift:
+                    return Shift(op, left, right, span);
+
+                // && / || / ?? short-circuit in the evaluator (RHS must stay unevaluated)
                 default:
                     throw new FevalBindException(ErrorCodes.OperatorNotDefined,
-                        $"operator '{op}' is not implemented yet (arrives with Core-B)", span);
+                        $"operator '{Symbol(op)}' must be handled by the evaluator", span);
             }
+        }
+
+        // ---------------------------------------------------------------- equality
+
+        private static bool AreEqual(EvalValue left, EvalValue right, TextSpan span)
+        {
+            // null comparisons work for everything (old Feval dropped '==' entirely)
+            if (left.IsNull || right.IsNull)
+                return left.IsNull && right.IsNull;
+
+            var leftType = left.EffectiveType;
+            var rightType = right.EffectiveType;
+
+            // numeric promotion compare: 1 == 1.0 is true, long 26124 == int 26124 is true
+            if (IsNumericLike(leftType) && IsNumericLike(rightType))
+            {
+                var promoted = NumericConversions.Promote(leftType, rightType);
+                if (promoted != null)
+                    return NumericConversions.ChangeType(left.Value, promoted)
+                        .Equals(NumericConversions.ChangeType(right.Value, promoted));
+            }
+
+            // enum vs enum / enum vs its underlying numeric
+            if (leftType.IsEnum || rightType.IsEnum)
+            {
+                var l = leftType.IsEnum ? Convert.ChangeType(left.Value, Enum.GetUnderlyingType(leftType)) : left.Value;
+                var r = rightType.IsEnum ? Convert.ChangeType(right.Value, Enum.GetUnderlyingType(rightType)) : right.Value;
+                var promoted = NumericConversions.Promote(l.GetType(), r.GetType());
+                if (promoted != null)
+                    return NumericConversions.ChangeType(l, promoted).Equals(NumericConversions.ChangeType(r, promoted));
+            }
+
+            if (TryUserEquality(left, right, out var userResult))
+                return userResult;
+
+            if (leftType == rightType)
+                return left.Value.Equals(right.Value);
+
+            // reference equality for unrelated reference types
+            if (!leftType.IsValueType && !rightType.IsValueType)
+                return ReferenceEquals(left.Value, right.Value);
+
+            return false;
+        }
+
+        private static bool TryUserEquality(EvalValue left, EvalValue right, out bool result)
+        {
+            result = false;
+            foreach (var owner in OperatorOwners(left, right))
+            {
+                var method = owner.GetMethods(BindingFlags.Public | BindingFlags.Static)
+                    .FirstOrDefault(m => m.Name == "op_Equality" && m.GetParameters().Length == 2 &&
+                                         Accepts(m.GetParameters()[0].ParameterType, left) &&
+                                         Accepts(m.GetParameters()[1].ParameterType, right));
+                if (method != null)
+                {
+                    result = (bool)method.Invoke(null, new[]
+                    {
+                        CoerceOperand(left, method.GetParameters()[0].ParameterType),
+                        CoerceOperand(right, method.GetParameters()[1].ParameterType),
+                    });
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool IsNumericLike(Type type) =>
+            NumericConversions.IsNumeric(type) || type == typeof(char);
+
+        // ---------------------------------------------------------------- relational
+
+        private static readonly Dictionary<BinaryOperator, string> s_relationalNames =
+            new Dictionary<BinaryOperator, string>
+            {
+                [BinaryOperator.LessThan] = "op_LessThan",
+                [BinaryOperator.GreaterThan] = "op_GreaterThan",
+                [BinaryOperator.LessThanOrEqual] = "op_LessThanOrEqual",
+                [BinaryOperator.GreaterThanOrEqual] = "op_GreaterThanOrEqual",
+            };
+
+        private static EvalValue Relational(BinaryOperator op, EvalValue left, EvalValue right, TextSpan span)
+        {
+            if (!left.IsNull && !right.IsNull &&
+                IsNumericLike(left.EffectiveType) && IsNumericLike(right.EffectiveType))
+            {
+                var promoted = NumericConversions.Promote(left.EffectiveType, right.EffectiveType);
+                if (promoted != null)
+                {
+                    var l = (IComparable)NumericConversions.ChangeType(left.Value, promoted);
+                    var r = NumericConversions.ChangeType(right.Value, promoted);
+                    var cmp = l.CompareTo(r);
+                    var result = op switch
+                    {
+                        BinaryOperator.LessThan => cmp < 0,
+                        BinaryOperator.GreaterThan => cmp > 0,
+                        BinaryOperator.LessThanOrEqual => cmp <= 0,
+                        _ => cmp >= 0,
+                    };
+                    return EvalValue.Of(result);
+                }
+            }
+
+            // user-defined relational operators (Vector magnitude comparisons etc. don't exist,
+            // but DateTime/TimeSpan/decimal-style types define these)
+            if (!left.IsNull && !right.IsNull)
+            {
+                var methodName = s_relationalNames[op];
+                foreach (var owner in OperatorOwners(left, right))
+                {
+                    var method = owner.GetMethods(BindingFlags.Public | BindingFlags.Static)
+                        .FirstOrDefault(m => m.Name == methodName && m.GetParameters().Length == 2 &&
+                                             Accepts(m.GetParameters()[0].ParameterType, left) &&
+                                             Accepts(m.GetParameters()[1].ParameterType, right));
+                    if (method != null)
+                        return EvalValue.Of(method.Invoke(null, new[]
+                        {
+                            CoerceOperand(left, method.GetParameters()[0].ParameterType),
+                            CoerceOperand(right, method.GetParameters()[1].ParameterType),
+                        }));
+                }
+
+                // same-type IComparable fallback (string, enum ordering) — pragmatic for a debug tool
+                if (left.EffectiveType == right.EffectiveType && left.Value is IComparable comparable)
+                {
+                    var cmp = comparable.CompareTo(right.Value);
+                    var result = op switch
+                    {
+                        BinaryOperator.LessThan => cmp < 0,
+                        BinaryOperator.GreaterThan => cmp > 0,
+                        BinaryOperator.LessThanOrEqual => cmp <= 0,
+                        _ => cmp >= 0,
+                    };
+                    return EvalValue.Of(result);
+                }
+            }
+
+            throw OperandsError(op, left, right, span);
+        }
+
+        // ---------------------------------------------------------------- bitwise & shifts
+
+        private static EvalValue Bitwise(BinaryOperator op, EvalValue left, EvalValue right, TextSpan span)
+        {
+            // bool & | ^ (non-short-circuit)
+            if (left.Value is bool lb && right.Value is bool rb)
+            {
+                var result = op switch
+                {
+                    BinaryOperator.BitwiseAnd => lb & rb,
+                    BinaryOperator.BitwiseOr => lb | rb,
+                    _ => lb ^ rb,
+                };
+                return EvalValue.Of(result);
+            }
+
+            // enum flags: same enum type (C# rule)
+            if (!left.IsNull && !right.IsNull && left.EffectiveType.IsEnum &&
+                left.EffectiveType == right.EffectiveType)
+            {
+                var underlying = Enum.GetUnderlyingType(left.EffectiveType);
+                var l = Convert.ToUInt64(left.Value);
+                var r = Convert.ToUInt64(right.Value);
+                var bits = op switch
+                {
+                    BinaryOperator.BitwiseAnd => l & r,
+                    BinaryOperator.BitwiseOr => l | r,
+                    _ => l ^ r,
+                };
+                return EvalValue.Of(Enum.ToObject(left.EffectiveType,
+                    ConversionEngine.NumericCastUnchecked(bits, underlying)), left.EffectiveType);
+            }
+
+            if (left.IsNull || right.IsNull)
+                throw OperandsError(op, left, right, span);
+
+            var promoted = NumericConversions.Promote(left.EffectiveType, right.EffectiveType);
+            if (promoted == null || promoted == typeof(float) || promoted == typeof(double) || promoted == typeof(decimal))
+                throw OperandsError(op, left, right, span);
+
+            var lv = NumericConversions.ChangeType(left.Value, promoted);
+            var rv = NumericConversions.ChangeType(right.Value, promoted);
+            object bitsResult = promoted == typeof(int) ? IntBits(op, (int)lv, (int)rv)
+                : promoted == typeof(uint) ? UIntBits(op, (uint)lv, (uint)rv)
+                : promoted == typeof(long) ? LongBits(op, (long)lv, (long)rv)
+                : (object)ULongBits(op, (ulong)lv, (ulong)rv);
+            return EvalValue.Of(bitsResult, promoted);
+        }
+
+        private static object IntBits(BinaryOperator op, int l, int r) =>
+            op == BinaryOperator.BitwiseAnd ? l & r : op == BinaryOperator.BitwiseOr ? l | r : l ^ r;
+        private static object UIntBits(BinaryOperator op, uint l, uint r) =>
+            op == BinaryOperator.BitwiseAnd ? l & r : op == BinaryOperator.BitwiseOr ? l | r : l ^ r;
+        private static object LongBits(BinaryOperator op, long l, long r) =>
+            op == BinaryOperator.BitwiseAnd ? l & r : op == BinaryOperator.BitwiseOr ? l | r : l ^ r;
+        private static ulong ULongBits(BinaryOperator op, ulong l, ulong r) =>
+            op == BinaryOperator.BitwiseAnd ? l & r : op == BinaryOperator.BitwiseOr ? l | r : l ^ r;
+
+        private static EvalValue Shift(BinaryOperator op, EvalValue left, EvalValue right, TextSpan span)
+        {
+            if (left.IsNull || right.IsNull ||
+                !IsNumericLike(left.EffectiveType) || !IsNumericLike(right.EffectiveType))
+                throw OperandsError(op, left, right, span);
+
+            var count = (int)NumericConversions.ChangeType(right.Value, typeof(int));
+            var leftType = PromoteUnary(left.EffectiveType);
+            var value = NumericConversions.ChangeType(left.Value, leftType);
+
+            object result;
+            if (leftType == typeof(int)) result = op == BinaryOperator.LeftShift ? (int)value << count : (int)value >> count;
+            else if (leftType == typeof(uint)) result = op == BinaryOperator.LeftShift ? (uint)value << count : (uint)value >> count;
+            else if (leftType == typeof(long)) result = op == BinaryOperator.LeftShift ? (long)value << count : (long)value >> count;
+            else if (leftType == typeof(ulong)) result = op == BinaryOperator.LeftShift ? (ulong)value << count : (ulong)value >> count;
+            else throw OperandsError(op, left, right, span);
+
+            return EvalValue.Of(result, result.GetType());
         }
 
         private static string ToConcatString(EvalValue value) =>

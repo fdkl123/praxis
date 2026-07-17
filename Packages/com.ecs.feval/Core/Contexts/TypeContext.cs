@@ -71,8 +71,10 @@ namespace Ecs.Feval.Contexts
             lock (_gate)
             {
                 if (_registryBuilt) return;
-                foreach (var assembly in _assemblies)
-                    IndexAssembly(assembly);
+                // index-based: GetTypes() can trigger AssemblyLoad → reentrant AddAssembly
+                // (Monitor is reentrant), which appends to _assemblies mid-iteration
+                for (var i = 0; i < _assemblies.Count; i++)
+                    IndexAssembly(_assemblies[i]);
                 _registryBuilt = true;
             }
         }
