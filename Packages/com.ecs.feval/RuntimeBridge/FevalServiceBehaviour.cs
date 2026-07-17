@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using Ecs.Feval.Transport.Discovery;
 using Ecs.Feval.Transport.Protocol;
 using Ecs.Feval.Transport.Tcp;
 using UnityEngine;
@@ -18,6 +19,7 @@ namespace Ecs.Feval.Unity
         public EvalScheduler Scheduler { get; private set; }
 
         private EvalServer _server;
+        private DiscoveryResponder _discovery;
         private HelloMessage _hello;
 
         internal void Configure(FevalServiceConfig config)
@@ -62,6 +64,25 @@ namespace Ecs.Feval.Unity
             {
                 Debug.LogError($"[Feval2] failed to start eval server on port {config.Port}: {ex.Message}");
             }
+
+            if (config.EnableDiscovery)
+            {
+                try
+                {
+                    var announceTemplate = new AnnouncePong
+                    {
+                        Device = _hello.Device,
+                        App = _hello.App,
+                        Platform = _hello.Platform,
+                        Port = config.Port,
+                    };
+                    _discovery = new DiscoveryResponder(config.DiscoveryPort, () => announceTemplate);
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning($"[Feval2] discovery responder failed to start on UDP {config.DiscoveryPort}: {ex.Message}");
+                }
+            }
         }
 
         private void OnAssemblyLoad(object sender, AssemblyLoadEventArgs args) =>
@@ -79,6 +100,8 @@ namespace Ecs.Feval.Unity
             AppDomain.CurrentDomain.AssemblyLoad -= OnAssemblyLoad;
             _server?.Dispose();
             _server = null;
+            _discovery?.Dispose();
+            _discovery = null;
         }
     }
 }
