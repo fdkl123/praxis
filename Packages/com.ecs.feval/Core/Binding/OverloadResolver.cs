@@ -42,13 +42,27 @@ namespace Ecs.Feval.Binding
 
             foreach (var candidate in candidates)
             {
-                var parameters = candidate.GetParameters();
-                if (candidate.ContainsGenericParameters)
-                    continue; // generic inference arrives with Core-D
+                var resolved = candidate;
+                var inferencePenalty = 0;
 
-                var match = TryMatch(candidate, parameters, arguments);
+                if (candidate.ContainsGenericParameters)
+                {
+                    // close open generic methods by structural inference from the arguments
+                    if (!(candidate is MethodInfo definition))
+                        continue;
+                    var closed = GenericInference.TryInfer(definition, arguments);
+                    if (closed == null)
+                        continue;
+                    resolved = (T)(MethodBase)closed;
+                    inferencePenalty = 1; // C#: non-generic wins on an otherwise equal tie
+                }
+
+                var match = TryMatch(resolved, resolved.GetParameters(), arguments);
                 if (match != null)
+                {
+                    match.Score += inferencePenalty;
                     applicable.Add(match);
+                }
             }
 
             if (applicable.Count == 0)

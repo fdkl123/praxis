@@ -359,10 +359,6 @@ namespace Ecs.Feval.Evaluation
 
         private EvalValue EvaluateInvocation(InvocationSyntax invocation, VariableScope scope)
         {
-            if (invocation.TypeArguments.Count > 0)
-                throw new FevalRuntimeException(ErrorCodes.UnsupportedConstruct,
-                    "generic method invocation arrives with milestone Core-D", invocation.Span);
-
             string methodName;
             Type declaringType;
             object instance;
@@ -414,6 +410,10 @@ namespace Ecs.Feval.Evaluation
                 throw _binder.MemberNotFound(declaringType, methodName, invocation.Span, IsIl2Cpp);
             }
 
+            // explicit type arguments: close matching generic definitions up front
+            if (invocation.TypeArguments.Count > 0)
+                candidates = CloseGenericCandidates(candidates, invocation, methodName);
+
             var match = _overloads.Resolve<MethodInfo>(candidates, arguments, $"{declaringType.Name}.{methodName}", invocation.Span);
             var result = InvokeChecked(match.Method, match.Method.IsStatic ? null : instance, match.CoercedArguments, invocation.Span);
             WriteBackOutArgs(match.Method, match.CoercedArguments, outArgs, scope);
@@ -423,6 +423,41 @@ namespace Ecs.Feval.Evaluation
             return result.IsNull
                 ? EvalValue.Null(match.Method.ReturnType)
                 : EvalValue.Of(result.Value, match.Method.ReturnType);
+        }
+
+        private List<MethodInfo> CloseGenericCandidates(List<MethodInfo> candidates,
+            InvocationSyntax invocation, string methodName)
+        {
+            var typeArgs = new Type[invocation.TypeArguments.Count];
+            for (var i = 0; i < typeArgs.Length; i++)
+                typeArgs[i] = _typeResolver.Resolve(invocation.TypeArguments[i]);
+
+            var closed = new List<MethodInfo>();
+            foreach (var candidate in candidates)
+            {
+                if (!candidate.IsGenericMethodDefinition ||
+                    candidate.GetGenericArguments().Length != typeArgs.Length)
+                    continue;
+                try
+                {
+                    closed.Add(candidate.MakeGenericMethod(typeArgs));
+                }
+                catch (ArgumentException)
+                {
+                    // constraint violation — not a candidate
+                }
+                catch (NotSupportedException ex)
+                {
+                    throw new FevalRuntimeException(ErrorCodes.AotInstantiationMissing,
+                        $"generic instantiation of {methodName}<…> is missing on this AOT build — add it to AOTGenericReferences or use a HybridCLR interpreter assembly ({ex.Message})",
+                        invocation.Span, ex);
+                }
+            }
+            if (closed.Count == 0)
+                throw new FevalBindException(ErrorCodes.GenericInferenceFailed,
+                    $"no generic overload of '{methodName}' takes {typeArgs.Length} type argument(s) with these constraints",
+                    invocation.Span);
+            return closed;
         }
 
         private List<EvalValue> EvaluateArguments(IReadOnlyList<ArgumentSyntax> argumentSyntaxes,
