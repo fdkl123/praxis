@@ -1,0 +1,25 @@
+{
+    "name": "Ecs.Feval.Tests.Runtime",
+    "rootNamespace": "Ecs.Feval.Tests",
+    "references": [
+        "Ecs.Feval.Core",
+        "Ecs.Feval.Transport",
+        "Ecs.Feval.UnityBridge",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS",
+        "!FEVAL_DISABLE"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

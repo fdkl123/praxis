@@ -1,0 +1,5 @@
+<linker>
+  <assembly fullname="Ecs.Feval.Core" preserve="all" />
+  <assembly fullname="Ecs.Feval.Transport" preserve="all" />
+  <assembly fullname="Ecs.Feval.UnityBridge" preserve="all" />
+</linker>

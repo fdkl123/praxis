@@ -1,0 +1,23 @@
+{
+    "name": "Ecs.Feval.Editor",
+    "rootNamespace": "Ecs.Feval.Editor",
+    "references": [
+        "Ecs.Feval.Core",
+        "Ecs.Feval.Transport",
+        "Ecs.Feval.UnityBridge",
+        "Ecs.Feval.Console"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "!FEVAL_DISABLE"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
