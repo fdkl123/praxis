@@ -53,6 +53,7 @@ namespace Ecs.Feval.Pipeline
         public EvaluationPipeline(SessionContext session)
         {
             Session = session ?? throw new ArgumentNullException(nameof(session));
+            _preprocessors.Add(new AliasStage()); // no-op until the session defines aliases
         }
 
         /// <summary>Inserts a preprocessing plugin (runs on raw input, e.g. alias/macro expansion).</summary>

@@ -12,7 +12,9 @@ namespace Ecs.Feval.Transport.Protocol
         public const string Pong = "pong";
         public const string Info = "info";
         public const string InfoResult = "infoResult";
-        // reserved for later milestones: complete, command, subscribe, auth, log, watch, waitUntil, snapshot
+        public const string Auth = "auth";
+        public const string AuthResult = "authResult";
+        // reserved for later milestones: complete, command, subscribe, log, watch, waitUntil, snapshot
     }
 
     public static class ErrorKinds
@@ -84,6 +86,21 @@ namespace Ecs.Feval.Transport.Protocol
     {
         [JsonProperty("t")] public string T = MessageTypes.Pong;
         [JsonProperty("id")] public string Id;
+    }
+
+    public sealed class AuthMessage
+    {
+        [JsonProperty("t")] public string T = MessageTypes.Auth;
+        [JsonProperty("id")] public string Id;
+        [JsonProperty("token")] public string Token;
+    }
+
+    public sealed class AuthResultMessage
+    {
+        [JsonProperty("t")] public string T = MessageTypes.AuthResult;
+        [JsonProperty("id")] public string Id;
+        [JsonProperty("ok")] public bool Ok;
+        [JsonProperty("message")] public string Message;
     }
 
     public static class MessageSerializer

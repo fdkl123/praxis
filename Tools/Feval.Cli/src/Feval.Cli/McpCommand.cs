@@ -172,6 +172,19 @@ public static class McpCommand
                         ["endpoint"] = new JObject { ["type"] = "string", ["description"] = "host:port (default: the --default-endpoint)" },
                     },
                 }),
+            Tool("feval_workspace_snapshot",
+                "One-shot snapshot of the running Unity workspace: active/loaded scenes, root " +
+                "GameObject hierarchy, session variables, frame/time, and memory. Use this first " +
+                "to orient before drilling in with feval_eval.",
+                new JObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JObject
+                    {
+                        ["endpoint"] = new JObject { ["type"] = "string", ["description"] = "host:port (default: the --default-endpoint)" },
+                        ["max_objects"] = new JObject { ["type"] = "integer", ["description"] = "cap on listed root objects, default 200" },
+                    },
+                }),
         },
     };
 
@@ -194,8 +207,71 @@ public static class McpCommand
             "feval_eval" => await EvalToolAsync(arguments),
             "feval_discover" => await DiscoverToolAsync(arguments),
             "feval_context_info" => await ContextInfoToolAsync(arguments),
+            "feval_workspace_snapshot" => await WorkspaceSnapshotToolAsync(arguments),
             _ => throw new McpMethodError(-32602, $"unknown tool '{name}'"),
         };
+    }
+
+    private static async Task<JObject> WorkspaceSnapshotToolAsync(JObject arguments)
+    {
+        var endpoint = arguments.Value<string>("endpoint") ?? s_defaultEndpoint;
+        var maxObjects = arguments.Value<int?>("max_objects") ?? 200;
+
+        FevalClient client;
+        try
+        {
+            client = await GetClientAsync(endpoint);
+        }
+        catch (Exception ex)
+        {
+            return ToolError($"cannot connect to {endpoint}: {ex.Message}");
+        }
+
+        // composed from existing eval — no special server support needed. Each probe is
+        // independent so a stripped/unavailable API degrades to an error field, not a failure.
+        var probes = new (string Key, string Expr)[]
+        {
+            ("frame", "UnityEngine.Time.frameCount"),
+            ("realtime", "UnityEngine.Time.realtimeSinceStartup"),
+            ("timeScale", "UnityEngine.Time.timeScale"),
+            ("activeScene", "UnityEngine.SceneManagement.SceneManager.GetActiveScene().name"),
+            ("sceneCount", "UnityEngine.SceneManagement.SceneManager.sceneCount"),
+            ("totalMemoryMB", "UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() / 1048576"),
+            ("_usings", "using System.Linq"),
+            ("rootObjects",
+                "System.Linq.Enumerable.ToList(System.Linq.Enumerable.Take(" +
+                "System.Linq.Enumerable.Select(UnityEngine.Object.FindObjectsOfType<UnityEngine.GameObject>()," +
+                $" g => g.name), {maxObjects}))"),
+            ("variables", "vars"),
+            ("usings", "usings"),
+        };
+
+        var snapshot = new JObject { ["endpoint"] = endpoint };
+        foreach (var (key, expr) in probes)
+        {
+            if (key.StartsWith("_")) // setup expression, result not recorded
+            {
+                await SafeEval(client, expr);
+                continue;
+            }
+            var (ok, value, error) = await SafeEval(client, expr);
+            snapshot[key] = ok ? value : $"<unavailable: {error}>";
+        }
+
+        return ToolResult(snapshot, isError: false);
+    }
+
+    private static async Task<(bool Ok, string Value, string Error)> SafeEval(FevalClient client, string expr)
+    {
+        try
+        {
+            var r = await client.EvaluateAsync(expr, 8000);
+            return r.Ok ? (true, r.Result, null) : (false, null, r.Error?.Message);
+        }
+        catch (Exception ex)
+        {
+            return (false, null, ex.Message);
+        }
     }
 
     private static async Task<JObject> EvalToolAsync(JObject arguments)

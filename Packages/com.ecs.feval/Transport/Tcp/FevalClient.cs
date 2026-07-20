@@ -26,7 +26,7 @@ namespace Ecs.Feval.Transport.Tcp
 
         public event Action<Exception> OnConnectionLost;
 
-        public async Task ConnectAsync(string host, int port, int timeoutMs = 5000)
+        public async Task ConnectAsync(string host, int port, int timeoutMs = 5000, string token = null)
         {
             _tcp = new TcpClient { NoDelay = true };
 
@@ -52,6 +52,23 @@ namespace Ecs.Feval.Transport.Tcp
                     $"protocol version mismatch: server v{ServerHello.Version}, client v{ProtocolConstants.Version} — update the older side");
 
             _ = ReadLoopAsync();
+
+            if (ServerHello.TokenRequired || !string.IsNullOrEmpty(token))
+            {
+                if (string.IsNullOrEmpty(token))
+                    throw new System.IO.IOException("server requires a token — pass one via --token");
+                if (!await AuthenticateAsync(token).ConfigureAwait(false))
+                    throw new System.IO.IOException("authentication failed: invalid token");
+            }
+        }
+
+        /// <summary>Sends the auth token and awaits the server's verdict.</summary>
+        public async Task<bool> AuthenticateAsync(string token, int timeoutMs = 5000)
+        {
+            var id = "a" + Interlocked.Increment(ref _nextId);
+            var result = await SendAndWaitAsync(id,
+                MessageSerializer.Serialize(new AuthMessage { Id = id, Token = token }), timeoutMs).ConfigureAwait(false);
+            return result.Ok;
         }
 
         private async Task ReadLoopAsync()
@@ -79,6 +96,13 @@ namespace Ecs.Feval.Transport.Tcp
                             var pong = MessageSerializer.Deserialize<PongMessage>(json);
                             if (pong.Id != null && _pending.TryRemove(pong.Id, out var tcs))
                                 tcs.TrySetResult(new ResultMessage { Id = pong.Id, Ok = true });
+                            break;
+                        }
+                        case MessageTypes.AuthResult:
+                        {
+                            var auth = MessageSerializer.Deserialize<AuthResultMessage>(json);
+                            if (auth.Id != null && _pending.TryRemove(auth.Id, out var tcs))
+                                tcs.TrySetResult(new ResultMessage { Id = auth.Id, Ok = auth.Ok });
                             break;
                         }
                         // log / other events arrive with later milestones

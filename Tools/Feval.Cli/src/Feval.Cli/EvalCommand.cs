@@ -28,6 +28,7 @@ public static class EvalCommand
         var expressions = new List<string>();
         var json = false;
         var timeoutMs = 10000;
+        string token = null;
 
         for (var i = 1; i < args.Length; i++)
         {
@@ -36,6 +37,10 @@ public static class EvalCommand
                 case "-e":
                     if (++i >= args.Length) return Missing("-e");
                     expressions.Add(args[i]);
+                    break;
+                case "--token":
+                    if (++i >= args.Length) return Missing("--token");
+                    token = args[i];
                     break;
                 case "-f":
                     if (++i >= args.Length) return Missing("-f");
@@ -67,10 +72,11 @@ public static class EvalCommand
             return 2;
         }
 
-        return await ExecuteAsync(host, port, expressions, json, timeoutMs);
+        return await ExecuteAsync(host, port, expressions, json, timeoutMs, token);
     }
 
-    private static async Task<int> ExecuteAsync(string host, int port, List<string> expressions, bool json, int timeoutMs)
+    private static async Task<int> ExecuteAsync(string host, int port, List<string> expressions, bool json,
+        int timeoutMs, string token)
     {
         using var client = new FevalClient();
         var results = new List<object>();
@@ -78,7 +84,7 @@ public static class EvalCommand
 
         try
         {
-            await client.ConnectAsync(host, port);
+            await client.ConnectAsync(host, port, token: token);
         }
         catch (Exception ex)
         {

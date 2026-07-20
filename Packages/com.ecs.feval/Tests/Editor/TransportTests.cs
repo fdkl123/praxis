@@ -162,14 +162,16 @@ namespace Ecs.Feval.Tests
             public int Port { get; }
             private readonly EvalServer _server;
 
-            public ServerScope(EvalServer.EvalHandler handler)
+            public ServerScope(EvalServer.EvalHandler handler, string token = null)
             {
                 for (var candidate = 20077; candidate < 20097; candidate++)
                 {
                     try
                     {
                         _server = new EvalServer(IPAddress.Loopback, candidate, handler,
-                            () => new HelloMessage { Device = "test", App = "scope", Platform = "Test" });
+                            () => new HelloMessage { Device = "test", App = "scope", Platform = "Test",
+                                TokenRequired = !string.IsNullOrEmpty(token) },
+                            token);
                         _server.Start();
                         Port = candidate;
                         return;
@@ -184,6 +186,60 @@ namespace Ecs.Feval.Tests
             }
 
             public void Dispose() => _server?.Dispose();
+        }
+
+        // ---------------------------------------------------------------- token auth
+
+        private static ResultMessage EchoOk(EvalRequest r) => new ResultMessage
+        {
+            Id = r.Id, Ok = true, HasReturn = true, Result = "ok:" + r.Expression,
+        };
+
+        [Test]
+        public void Auth_CorrectToken_Succeeds()
+        {
+            using var server = new ServerScope(r => Task.FromResult(EchoOk(r)), token: "secret");
+            using var client = new FevalClient();
+            client.ConnectAsync("127.0.0.1", server.Port, token: "secret").GetAwaiter().GetResult();
+            Assert.IsTrue(client.ServerHello.TokenRequired);
+            var result = client.EvaluateAsync("1").GetAwaiter().GetResult();
+            Assert.IsTrue(result.Ok);
+        }
+
+        [Test]
+        public void Auth_WrongToken_ConnectThrows()
+        {
+            using var server = new ServerScope(r => Task.FromResult(EchoOk(r)), token: "secret");
+            using var client = new FevalClient();
+            var ex = Assert.Throws<IOException>(() =>
+                client.ConnectAsync("127.0.0.1", server.Port, token: "wrong").GetAwaiter().GetResult());
+            StringAssert.Contains("authentication failed", ex.Message);
+        }
+
+        [Test]
+        public void Auth_MissingToken_ConnectThrows()
+        {
+            using var server = new ServerScope(r => Task.FromResult(EchoOk(r)), token: "secret");
+            using var client = new FevalClient();
+            Assert.Throws<IOException>(() =>
+                client.ConnectAsync("127.0.0.1", server.Port).GetAwaiter().GetResult());
+        }
+
+        [Test]
+        public void Auth_EvalBeforeAuth_Denied()
+        {
+            using var server = new ServerScope(r => Task.FromResult(EchoOk(r)), token: "secret");
+            // hand-drive a raw client that skips auth: connect, read hello, send eval
+            using var tcp = new System.Net.Sockets.TcpClient();
+            tcp.Connect("127.0.0.1", server.Port);
+            var stream = tcp.GetStream();
+            FrameCodec.ReadAsync(stream).GetAwaiter().GetResult(); // hello
+            FrameCodec.WriteAsync(stream, MessageSerializer.Serialize(
+                new EvalRequest { Id = "x", Expression = "1" })).GetAwaiter().GetResult();
+            var reply = FrameCodec.ReadAsync(stream).GetAwaiter().GetResult();
+            var result = MessageSerializer.Deserialize<ResultMessage>(reply);
+            Assert.IsFalse(result.Ok);
+            Assert.AreEqual(ErrorKinds.AuthRequired, result.Error.Kind);
         }
     }
 }

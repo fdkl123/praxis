@@ -55,7 +55,7 @@ namespace Ecs.Feval.Unity
             try
             {
                 _server = new EvalServer(config.BindAddress, config.Port,
-                    request => Scheduler.Enqueue(request), BuildHello);
+                    request => Scheduler.Enqueue(request), BuildHello, config.Token);
                 _server.OnConnectionError += ex => Debug.LogWarning($"[Feval2] connection error: {ex.Message}");
                 _server.Start();
                 Debug.Log($"[Feval2] eval server listening on {config.BindAddress}:{config.Port}");

@@ -21,6 +21,7 @@ namespace Ecs.Feval.Transport.Tcp
         private readonly TcpListener _listener;
         private readonly EvalHandler _handler;
         private readonly Func<HelloMessage> _helloFactory;
+        private readonly string _token;
         private readonly CancellationTokenSource _shutdown = new CancellationTokenSource();
         private readonly ConcurrentDictionary<Guid, TcpClient> _clients = new ConcurrentDictionary<Guid, TcpClient>();
 
@@ -30,11 +31,14 @@ namespace Ecs.Feval.Transport.Tcp
         /// <summary>Raised for unexpected per-connection failures (informational).</summary>
         public event Action<Exception> OnConnectionError;
 
-        public EvalServer(IPAddress bindAddress, int port, EvalHandler handler, Func<HelloMessage> helloFactory)
+        /// <summary>When <paramref name="token"/> is non-empty, clients must send a matching auth message before eval.</summary>
+        public EvalServer(IPAddress bindAddress, int port, EvalHandler handler, Func<HelloMessage> helloFactory,
+            string token = null)
         {
             _listener = new TcpListener(bindAddress ?? IPAddress.Any, port);
             _handler = handler ?? throw new ArgumentNullException(nameof(handler));
             _helloFactory = helloFactory ?? throw new ArgumentNullException(nameof(helloFactory));
+            _token = string.IsNullOrEmpty(token) ? null : token;
             Port = port;
         }
 
@@ -80,6 +84,8 @@ namespace Ecs.Feval.Transport.Tcp
 
                 await SendAsync(stream, writeLock, MessageSerializer.Serialize(_helloFactory())).ConfigureAwait(false);
 
+                var authenticated = _token == null;
+
                 while (!_shutdown.IsCancellationRequested)
                 {
                     var json = await FrameCodec.ReadAsync(stream, _shutdown.Token).ConfigureAwait(false);
@@ -87,6 +93,33 @@ namespace Ecs.Feval.Transport.Tcp
                         return; // clean disconnect
 
                     var type = MessageSerializer.PeekType(json);
+
+                    if (type == MessageTypes.Auth)
+                    {
+                        var auth = MessageSerializer.Deserialize<AuthMessage>(json);
+                        authenticated = _token != null && auth.Token == _token;
+                        await SendAsync(stream, writeLock, MessageSerializer.Serialize(new AuthResultMessage
+                        {
+                            Id = auth.Id,
+                            Ok = authenticated,
+                            Message = authenticated ? null : "invalid token",
+                        })).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    // ping is always allowed (liveness probing needs no auth); everything else gates
+                    if (!authenticated && type != MessageTypes.Ping)
+                    {
+                        var denied = new ResultMessage
+                        {
+                            Id = MessageSerializer.Deserialize<EvalRequest>(json).Id,
+                            Ok = false,
+                            Error = new ErrorInfo { Kind = ErrorKinds.AuthRequired, Message = "authentication required: send an auth message with the token first" },
+                        };
+                        await SendAsync(stream, writeLock, MessageSerializer.Serialize(denied)).ConfigureAwait(false);
+                        continue;
+                    }
+
                     switch (type)
                     {
                         case MessageTypes.Ping:
