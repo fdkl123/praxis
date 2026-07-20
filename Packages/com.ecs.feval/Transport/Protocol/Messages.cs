@@ -14,7 +14,9 @@ namespace Ecs.Feval.Transport.Protocol
         public const string InfoResult = "infoResult";
         public const string Auth = "auth";
         public const string AuthResult = "authResult";
-        // reserved for later milestones: complete, command, subscribe, log, watch, waitUntil, snapshot
+        public const string Complete = "complete";
+        public const string CompleteResult = "completeResult";
+        // reserved for later milestones: command, subscribe, log, watch, waitUntil, snapshot
     }
 
     public static class ErrorKinds
@@ -101,6 +103,28 @@ namespace Ecs.Feval.Transport.Protocol
         [JsonProperty("id")] public string Id;
         [JsonProperty("ok")] public bool Ok;
         [JsonProperty("message")] public string Message;
+    }
+
+    public sealed class CompleteRequest
+    {
+        [JsonProperty("t")] public string T = MessageTypes.Complete;
+        [JsonProperty("id")] public string Id;
+        [JsonProperty("text")] public string Text;
+        [JsonProperty("limit")] public int Limit = 50;
+    }
+
+    public sealed class CompletionItemDto
+    {
+        [JsonProperty("label")] public string Label;
+        [JsonProperty("kind")] public string Kind;
+        [JsonProperty("insert")] public string Insert;
+    }
+
+    public sealed class CompleteResultMessage
+    {
+        [JsonProperty("t")] public string T = MessageTypes.CompleteResult;
+        [JsonProperty("id")] public string Id;
+        [JsonProperty("items")] public System.Collections.Generic.List<CompletionItemDto> Items;
     }
 
     public static class MessageSerializer
