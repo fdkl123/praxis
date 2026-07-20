@@ -89,7 +89,7 @@ namespace Ecs.Feval.Completion
         /// Splits trailing input into (receiverExpr, partialWord, isMemberAccess). For
         /// "player.transform.pos" → ("player.transform", "pos", true); for "pla" → ("", "pla", false).
         /// </summary>
-        internal static (string Receiver, string Partial, bool IsMember) SplitAtCaret(string text)
+        public static (string Receiver, string Partial, bool IsMember) SplitAtCaret(string text)
         {
             var i = text.Length;
             while (i > 0 && (char.IsLetterOrDigit(text[i - 1]) || text[i - 1] == '_'))

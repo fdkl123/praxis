@@ -16,7 +16,10 @@ namespace Ecs.Feval.Transport.Protocol
         public const string AuthResult = "authResult";
         public const string Complete = "complete";
         public const string CompleteResult = "completeResult";
-        // reserved for later milestones: command, subscribe, log, watch, waitUntil, snapshot
+        public const string Watch = "watch";
+        public const string Unwatch = "unwatch";
+        public const string Sample = "sample";
+        // reserved for later milestones: command, subscribe, log, waitUntil, snapshot
     }
 
     public static class ErrorKinds
@@ -125,6 +128,35 @@ namespace Ecs.Feval.Transport.Protocol
         [JsonProperty("t")] public string T = MessageTypes.CompleteResult;
         [JsonProperty("id")] public string Id;
         [JsonProperty("items")] public System.Collections.Generic.List<CompletionItemDto> Items;
+    }
+
+    /// <summary>Start observing an expression: re-evaluated every intervalMs, pushed as sample events.</summary>
+    public sealed class WatchRequest
+    {
+        [JsonProperty("t")] public string T = MessageTypes.Watch;
+        [JsonProperty("id")] public string Id;
+        [JsonProperty("expr")] public string Expression;
+        [JsonProperty("intervalMs")] public int IntervalMs = 250;
+        [JsonProperty("durationMs")] public int DurationMs = 5000;
+    }
+
+    public sealed class UnwatchRequest
+    {
+        [JsonProperty("t")] public string T = MessageTypes.Unwatch;
+        [JsonProperty("id")] public string Id;
+    }
+
+    /// <summary>Server → client observation event; correlates to the watch id.</summary>
+    public sealed class SampleMessage
+    {
+        [JsonProperty("t")] public string T = MessageTypes.Sample;
+        [JsonProperty("id")] public string Id;
+        [JsonProperty("seq")] public int Seq;
+        [JsonProperty("ok")] public bool Ok;
+        [JsonProperty("result")] public string Result;
+        [JsonProperty("elapsedMs")] public double ElapsedMs;
+        [JsonProperty("error")] public ErrorInfo Error;
+        [JsonProperty("final")] public bool Final; // last sample (duration elapsed / unwatched)
     }
 
     public static class MessageSerializer

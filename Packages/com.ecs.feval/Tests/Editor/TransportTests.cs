@@ -160,6 +160,7 @@ namespace Ecs.Feval.Tests
         private sealed class ServerScope : IDisposable
         {
             public int Port { get; }
+            public EvalServer Server => _server;
             private readonly EvalServer _server;
 
             public ServerScope(EvalServer.EvalHandler handler, string token = null)
@@ -223,6 +224,59 @@ namespace Ecs.Feval.Tests
             using var client = new FevalClient();
             Assert.Throws<IOException>(() =>
                 client.ConnectAsync("127.0.0.1", server.Port).GetAwaiter().GetResult());
+        }
+
+        // ---------------------------------------------------------------- complete op
+
+        [Test]
+        public void Complete_RoundTrip()
+        {
+            using var server = new ServerScope(r => Task.FromResult(EchoOk(r)));
+            server.Server.SetCompleteHandler(req => Task.FromResult(new CompleteResultMessage
+            {
+                Id = req.Id,
+                Items = new System.Collections.Generic.List<CompletionItemDto>
+                {
+                    new CompletionItemDto { Label = "health", Kind = "Field", Insert = "health" },
+                    new CompletionItemDto { Label = "Heal", Kind = "Method", Insert = "Heal(" },
+                },
+            }));
+            using var client = new FevalClient();
+            client.ConnectAsync("127.0.0.1", server.Port).GetAwaiter().GetResult();
+
+            var result = client.CompleteAsync("player.hea").GetAwaiter().GetResult();
+            Assert.AreEqual(2, result.Items.Count);
+            Assert.AreEqual("health", result.Items[0].Label);
+            Assert.AreEqual("Heal(", result.Items[1].Insert);
+        }
+
+        [Test]
+        public void Complete_NoHandler_ReturnsEmpty()
+        {
+            using var server = new ServerScope(r => Task.FromResult(EchoOk(r)));
+            using var client = new FevalClient();
+            client.ConnectAsync("127.0.0.1", server.Port).GetAwaiter().GetResult();
+            var result = client.CompleteAsync("x.").GetAwaiter().GetResult();
+            Assert.IsEmpty(result.Items);
+        }
+
+        // ---------------------------------------------------------------- watch/observe
+
+        [Test]
+        public void Watch_StreamsSamplesThenFinal()
+        {
+            var counter = 0;
+            using var server = new ServerScope(r => Task.FromResult(new ResultMessage
+            {
+                Id = r.Id, Ok = true, HasReturn = true, Result = (counter++).ToString(),
+            }));
+            using var client = new FevalClient();
+            client.ConnectAsync("127.0.0.1", server.Port).GetAwaiter().GetResult();
+
+            var samples = client.WatchAsync("counter", intervalMs: 60, durationMs: 240).GetAwaiter().GetResult();
+            Assert.GreaterOrEqual(samples.Count, 3, "expected several samples over the window");
+            Assert.IsTrue(samples[samples.Count - 1].Final, "last sample must be marked final");
+            Assert.IsTrue(samples.TrueForAll(s => s.Ok));
         }
 
         [Test]

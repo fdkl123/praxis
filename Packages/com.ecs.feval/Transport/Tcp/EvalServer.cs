@@ -18,10 +18,14 @@ namespace Ecs.Feval.Transport.Tcp
         /// <summary>Host callback: runs an eval request and completes with the response.</summary>
         public delegate Task<ResultMessage> EvalHandler(EvalRequest request);
 
+        /// <summary>Host callback: computes completion candidates (optional).</summary>
+        public delegate Task<CompleteResultMessage> CompleteHandler(CompleteRequest request);
+
         private readonly TcpListener _listener;
         private readonly EvalHandler _handler;
         private readonly Func<HelloMessage> _helloFactory;
         private readonly string _token;
+        private CompleteHandler _completeHandler;
         private readonly CancellationTokenSource _shutdown = new CancellationTokenSource();
         private readonly ConcurrentDictionary<Guid, TcpClient> _clients = new ConcurrentDictionary<Guid, TcpClient>();
 
@@ -41,6 +45,9 @@ namespace Ecs.Feval.Transport.Tcp
             _token = string.IsNullOrEmpty(token) ? null : token;
             Port = port;
         }
+
+        /// <summary>Registers the optional completion handler; if unset, complete requests return no items.</summary>
+        public void SetCompleteHandler(CompleteHandler handler) => _completeHandler = handler;
 
         public void Start()
         {
@@ -76,6 +83,7 @@ namespace Ecs.Feval.Transport.Tcp
 
         private async Task ServeClientAsync(Guid id, TcpClient client)
         {
+            var watches = new ConcurrentDictionary<string, CancellationTokenSource>();
             try
             {
                 client.NoDelay = true;
@@ -136,6 +144,28 @@ namespace Ecs.Feval.Transport.Tcp
                             _ = RunEvalAsync(stream, writeLock, request);
                             break;
                         }
+                        case MessageTypes.Complete:
+                        {
+                            var request = MessageSerializer.Deserialize<CompleteRequest>(json);
+                            _ = RunCompleteAsync(stream, writeLock, request);
+                            break;
+                        }
+                        case MessageTypes.Watch:
+                        {
+                            var request = MessageSerializer.Deserialize<WatchRequest>(json);
+                            var cts = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+                            watches[request.Id] = cts;
+                            _ = RunWatchLoopAsync(stream, writeLock, request, cts.Token,
+                                () => watches.TryRemove(request.Id, out _));
+                            break;
+                        }
+                        case MessageTypes.Unwatch:
+                        {
+                            var request = MessageSerializer.Deserialize<UnwatchRequest>(json);
+                            if (watches.TryRemove(request.Id, out var cts))
+                                cts.Cancel();
+                            break;
+                        }
                         default:
                         {
                             var error = new ResultMessage
@@ -159,8 +189,69 @@ namespace Ecs.Feval.Transport.Tcp
             }
             finally
             {
+                foreach (var cts in watches.Values)
+                    try { cts.Cancel(); } catch { /* disposed */ }
                 _clients.TryRemove(id, out _);
                 try { client.Close(); } catch { /* already closed */ }
+            }
+        }
+
+        /// <summary>
+        /// Periodically re-evaluates the watched expression (reusing the eval handler, so it
+        /// runs on the host main thread) and pushes sample events until the duration elapses,
+        /// the client unwatches, or the connection drops. A final sample marks the end.
+        /// </summary>
+        private async Task RunWatchLoopAsync(System.IO.Stream stream, SemaphoreSlim writeLock,
+            WatchRequest request, CancellationToken cancel, Action onDone)
+        {
+            var interval = Math.Max(50, request.IntervalMs);
+            var deadline = DateTime.UtcNow.AddMilliseconds(Math.Max(interval, request.DurationMs));
+            var seq = 0;
+            try
+            {
+                while (!cancel.IsCancellationRequested)
+                {
+                    var isFinal = DateTime.UtcNow >= deadline;
+                    var evalResult = await _handler(new EvalRequest
+                    {
+                        Id = request.Id + ":" + seq,
+                        Expression = request.Expression,
+                        Options = new EvalOptions { TimeoutMs = interval },
+                    }).ConfigureAwait(false);
+
+                    var sample = new SampleMessage
+                    {
+                        Id = request.Id,
+                        Seq = seq++,
+                        Ok = evalResult.Ok,
+                        Result = evalResult.Result,
+                        ElapsedMs = evalResult.ElapsedMs,
+                        Error = evalResult.Error,
+                        Final = isFinal,
+                    };
+                    await SendAsync(stream, writeLock, MessageSerializer.Serialize(sample)).ConfigureAwait(false);
+                    if (isFinal)
+                        break;
+
+                    try { await Task.Delay(interval, cancel).ConfigureAwait(false); }
+                    catch (OperationCanceledException)
+                    {
+                        // unwatched — send a final marker so the client's collector completes
+                        await SendAsync(stream, writeLock, MessageSerializer.Serialize(new SampleMessage
+                        {
+                            Id = request.Id, Seq = seq, Ok = true, Final = true,
+                        })).ConfigureAwait(false);
+                        break;
+                    }
+                }
+            }
+            catch (Exception ex) when (!(ex is OperationCanceledException))
+            {
+                OnConnectionError?.Invoke(ex);
+            }
+            finally
+            {
+                onDone();
             }
         }
 
@@ -179,6 +270,30 @@ namespace Ecs.Feval.Transport.Tcp
                     Ok = false,
                     Error = new ErrorInfo { Kind = ErrorKinds.Internal, Message = ex.Message, Stack = ex.StackTrace },
                 };
+            }
+
+            try
+            {
+                await SendAsync(stream, writeLock, MessageSerializer.Serialize(response)).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                OnConnectionError?.Invoke(ex);
+            }
+        }
+
+        private async Task RunCompleteAsync(System.IO.Stream stream, SemaphoreSlim writeLock, CompleteRequest request)
+        {
+            CompleteResultMessage response;
+            try
+            {
+                response = _completeHandler != null
+                    ? await _completeHandler(request).ConfigureAwait(false)
+                    : new CompleteResultMessage { Id = request.Id, Items = new System.Collections.Generic.List<CompletionItemDto>() };
+            }
+            catch (Exception)
+            {
+                response = new CompleteResultMessage { Id = request.Id, Items = new System.Collections.Generic.List<CompletionItemDto>() };
             }
 
             try

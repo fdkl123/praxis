@@ -18,6 +18,10 @@ namespace Ecs.Feval.Transport.Tcp
         private readonly SemaphoreSlim _writeLock = new SemaphoreSlim(1, 1);
         private readonly ConcurrentDictionary<string, TaskCompletionSource<ResultMessage>> _pending =
             new ConcurrentDictionary<string, TaskCompletionSource<ResultMessage>>();
+        private readonly ConcurrentDictionary<string, TaskCompletionSource<CompleteResultMessage>> _pendingComplete =
+            new ConcurrentDictionary<string, TaskCompletionSource<CompleteResultMessage>>();
+        private readonly ConcurrentDictionary<string, Action<SampleMessage>> _sampleSinks =
+            new ConcurrentDictionary<string, Action<SampleMessage>>();
         private readonly CancellationTokenSource _shutdown = new CancellationTokenSource();
         private int _nextId;
 
@@ -105,6 +109,20 @@ namespace Ecs.Feval.Transport.Tcp
                                 tcs.TrySetResult(new ResultMessage { Id = auth.Id, Ok = auth.Ok });
                             break;
                         }
+                        case MessageTypes.CompleteResult:
+                        {
+                            var complete = MessageSerializer.Deserialize<CompleteResultMessage>(json);
+                            if (complete.Id != null && _pendingComplete.TryRemove(complete.Id, out var tcs))
+                                tcs.TrySetResult(complete);
+                            break;
+                        }
+                        case MessageTypes.Sample:
+                        {
+                            var sample = MessageSerializer.Deserialize<SampleMessage>(json);
+                            if (sample.Id != null && _sampleSinks.TryGetValue(sample.Id, out var sink))
+                                sink(sample);
+                            break;
+                        }
                         // log / other events arrive with later milestones
                     }
                 }
@@ -124,6 +142,9 @@ namespace Ecs.Feval.Transport.Tcp
             foreach (var key in _pending.Keys)
                 if (_pending.TryRemove(key, out var tcs))
                     tcs.TrySetException(reason);
+            foreach (var key in _pendingComplete.Keys)
+                if (_pendingComplete.TryRemove(key, out var tcs))
+                    tcs.TrySetException(reason);
         }
 
         /// <summary>Evaluates one expression; throws TimeoutException when the deadline passes.</summary>
@@ -137,6 +158,57 @@ namespace Ecs.Feval.Transport.Tcp
                 Options = new EvalOptions { TimeoutMs = timeoutMs },
             };
             return await SendAndWaitAsync(id, MessageSerializer.Serialize(request), timeoutMs).ConfigureAwait(false);
+        }
+
+        /// <summary>Requests completion candidates for text with the caret at its end.</summary>
+        public async Task<CompleteResultMessage> CompleteAsync(string text, int limit = 50, int timeoutMs = 8000)
+        {
+            var id = "k" + Interlocked.Increment(ref _nextId);
+            var request = new CompleteRequest { Id = id, Text = text, Limit = limit };
+            var tcs = new TaskCompletionSource<CompleteResultMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _pendingComplete[id] = tcs;
+
+            await _writeLock.WaitAsync().ConfigureAwait(false);
+            try { await FrameCodec.WriteAsync(_stream, MessageSerializer.Serialize(request), _shutdown.Token).ConfigureAwait(false); }
+            finally { _writeLock.Release(); }
+
+            var completed = await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs)).ConfigureAwait(false);
+            if (completed != tcs.Task)
+            {
+                _pendingComplete.TryRemove(id, out _);
+                throw new TimeoutException($"complete request {id} timed out after {timeoutMs} ms");
+            }
+            return await tcs.Task.ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Observes an expression, invoking <paramref name="onSample"/> for each sample until
+        /// the server marks one final (duration elapsed or unwatched). Returns all samples.
+        /// </summary>
+        public async Task<System.Collections.Generic.List<SampleMessage>> WatchAsync(
+            string expression, int intervalMs = 250, int durationMs = 5000, Action<SampleMessage> onSample = null)
+        {
+            var id = "w" + Interlocked.Increment(ref _nextId);
+            var samples = new System.Collections.Generic.List<SampleMessage>();
+            var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            _sampleSinks[id] = sample =>
+            {
+                samples.Add(sample);
+                onSample?.Invoke(sample);
+                if (sample.Final)
+                    done.TrySetResult(true);
+            };
+
+            var request = new WatchRequest { Id = id, Expression = expression, IntervalMs = intervalMs, DurationMs = durationMs };
+            await _writeLock.WaitAsync().ConfigureAwait(false);
+            try { await FrameCodec.WriteAsync(_stream, MessageSerializer.Serialize(request), _shutdown.Token).ConfigureAwait(false); }
+            finally { _writeLock.Release(); }
+
+            // safety cap: duration + a grace window, in case the final marker is lost
+            var completed = await Task.WhenAny(done.Task, Task.Delay(durationMs + 5000)).ConfigureAwait(false);
+            _sampleSinks.TryRemove(id, out _);
+            return samples;
         }
 
         public async Task<bool> PingAsync(int timeoutMs = 3000)

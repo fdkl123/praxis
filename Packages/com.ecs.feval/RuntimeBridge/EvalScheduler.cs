@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading.Tasks;
+using Ecs.Feval.Completion;
 using Ecs.Feval.Errors;
 using Ecs.Feval.Pipeline;
 using Ecs.Feval.Transport.Protocol;
@@ -9,24 +10,24 @@ using Ecs.Feval.Transport.Protocol;
 namespace Ecs.Feval.Unity
 {
     /// <summary>
-    /// Main-thread eval queue. Socket tasks enqueue requests; the host pumps
-    /// <see cref="Pump"/> once per frame, which drains items under the dual budget
-    /// (MaxEvalsPerFrame AND FrameBudgetMs — several cheap evals may run in one frame,
-    /// a slow one still can't stall two). Requests that sat queued past their timeout
-    /// are answered with a Timeout error without evaluating.
+    /// Main-thread job queue. Socket tasks enqueue eval/complete jobs; the host pumps
+    /// <see cref="Pump"/> once per frame, which drains up to the dual budget (MaxEvalsPerFrame
+    /// AND FrameBudgetMs — several cheap jobs may run in one frame, a slow one still can't
+    /// stall two). Eval jobs that sat queued past their timeout are failed without running.
     /// </summary>
     public sealed class EvalScheduler
     {
         private sealed class WorkItem
         {
-            public EvalRequest Request;
-            public TaskCompletionSource<ResultMessage> Completion;
             public long EnqueuedAtMs;
+            public int TimeoutMs;
+            public Action<bool> Run; // arg: true when the queued-timeout already elapsed
         }
 
         private readonly EvaluationPipeline _pipeline;
         private readonly ConcurrentQueue<WorkItem> _queue = new ConcurrentQueue<WorkItem>();
         private readonly Stopwatch _clock = Stopwatch.StartNew();
+        private CompletionProvider _completion;
 
         public int MaxEvalsPerFrame { get; set; } = 1;
         public float FrameBudgetMs { get; set; } = 4f;
@@ -39,14 +40,43 @@ namespace Ecs.Feval.Unity
         /// <summary>Called from socket tasks (any thread).</summary>
         public Task<ResultMessage> Enqueue(EvalRequest request)
         {
-            var item = new WorkItem
+            var tcs = new TaskCompletionSource<ResultMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var timeoutMs = request.Options?.TimeoutMs ?? 10000;
+            _queue.Enqueue(new WorkItem
             {
-                Request = request,
-                Completion = new TaskCompletionSource<ResultMessage>(TaskCreationOptions.RunContinuationsAsynchronously),
                 EnqueuedAtMs = _clock.ElapsedMilliseconds,
-            };
-            _queue.Enqueue(item);
-            return item.Completion.Task;
+                TimeoutMs = timeoutMs,
+                Run = expired =>
+                {
+                    if (expired)
+                        tcs.TrySetResult(new ResultMessage
+                        {
+                            Id = request.Id,
+                            Ok = false,
+                            Error = new ErrorInfo
+                            {
+                                Kind = ErrorKinds.Timeout,
+                                Message = $"request waited in the eval queue longer than its {timeoutMs} ms timeout",
+                            },
+                        });
+                    else
+                        tcs.TrySetResult(Execute(request, timeoutMs));
+                },
+            });
+            return tcs.Task;
+        }
+
+        /// <summary>Completion runs on the main thread (it may evaluate the receiver expression).</summary>
+        public Task<CompleteResultMessage> EnqueueComplete(CompleteRequest request)
+        {
+            var tcs = new TaskCompletionSource<CompleteResultMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _queue.Enqueue(new WorkItem
+            {
+                EnqueuedAtMs = _clock.ElapsedMilliseconds,
+                TimeoutMs = 0, // completion is cheap and best-effort; never queue-timeout it
+                Run = _ => tcs.TrySetResult(CompleteNow(request)),
+            });
+            return tcs.Task;
         }
 
         /// <summary>Called on the host main thread once per frame.</summary>
@@ -59,25 +89,31 @@ namespace Ecs.Feval.Unity
                    _clock.ElapsedMilliseconds - frameStart < FrameBudgetMs &&
                    _queue.TryDequeue(out var item))
             {
-                var timeoutMs = item.Request.Options?.TimeoutMs ?? 10000;
-                if (timeoutMs > 0 && _clock.ElapsedMilliseconds - item.EnqueuedAtMs > timeoutMs)
-                {
-                    item.Completion.TrySetResult(new ResultMessage
-                    {
-                        Id = item.Request.Id,
-                        Ok = false,
-                        Error = new ErrorInfo
-                        {
-                            Kind = ErrorKinds.Timeout,
-                            Message = $"request waited in the eval queue longer than its {timeoutMs} ms timeout",
-                        },
-                    });
-                    continue;
-                }
-
-                item.Completion.TrySetResult(Execute(item.Request, timeoutMs));
+                var expired = item.TimeoutMs > 0 && _clock.ElapsedMilliseconds - item.EnqueuedAtMs > item.TimeoutMs;
+                item.Run(expired);
                 executed++;
             }
+        }
+
+        private CompleteResultMessage CompleteNow(CompleteRequest request)
+        {
+            _completion ??= new CompletionProvider(_pipeline.Session);
+            var items = new System.Collections.Generic.List<CompletionItemDto>();
+            try
+            {
+                foreach (var item in _completion.Complete(request.Text ?? "", request.Limit))
+                    items.Add(new CompletionItemDto
+                    {
+                        Label = item.Label,
+                        Kind = item.Kind.ToString(),
+                        Insert = item.Insert,
+                    });
+            }
+            catch (Exception)
+            {
+                // completion is best-effort — a receiver that throws yields no items, not an error
+            }
+            return new CompleteResultMessage { Id = request.Id, Items = items };
         }
 
         private ResultMessage Execute(EvalRequest request, int timeoutMs)

@@ -185,6 +185,22 @@ public static class McpCommand
                         ["max_objects"] = new JObject { ["type"] = "integer", ["description"] = "cap on listed root objects, default 200" },
                     },
                 }),
+            Tool("feval_observe",
+                "Observe an expression over time: re-evaluates it every interval_ms for duration_ms " +
+                "and returns the time series of samples. Use to watch a value change (e.g. a health " +
+                "bar, position, FPS) while the game runs.",
+                new JObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JObject
+                    {
+                        ["expression"] = new JObject { ["type"] = "string", ["description"] = "C# expression to sample repeatedly" },
+                        ["interval_ms"] = new JObject { ["type"] = "integer", ["description"] = "sample interval, default 250" },
+                        ["duration_ms"] = new JObject { ["type"] = "integer", ["description"] = "total observation window, default 5000" },
+                        ["endpoint"] = new JObject { ["type"] = "string", ["description"] = "host:port (default: the --default-endpoint)" },
+                    },
+                    ["required"] = new JArray("expression"),
+                }),
         },
     };
 
@@ -208,8 +224,52 @@ public static class McpCommand
             "feval_discover" => await DiscoverToolAsync(arguments),
             "feval_context_info" => await ContextInfoToolAsync(arguments),
             "feval_workspace_snapshot" => await WorkspaceSnapshotToolAsync(arguments),
+            "feval_observe" => await ObserveToolAsync(arguments),
             _ => throw new McpMethodError(-32602, $"unknown tool '{name}'"),
         };
+    }
+
+    private static async Task<JObject> ObserveToolAsync(JObject arguments)
+    {
+        var expression = arguments.Value<string>("expression");
+        if (string.IsNullOrWhiteSpace(expression))
+            return ToolError("expression is required");
+
+        var endpoint = arguments.Value<string>("endpoint") ?? s_defaultEndpoint;
+        var intervalMs = arguments.Value<int?>("interval_ms") ?? 250;
+        var durationMs = arguments.Value<int?>("duration_ms") ?? 5000;
+
+        FevalClient client;
+        try
+        {
+            client = await GetClientAsync(endpoint);
+        }
+        catch (Exception ex)
+        {
+            return ToolError($"cannot connect to {endpoint}: {ex.Message}");
+        }
+
+        var samples = await client.WatchAsync(expression, intervalMs, durationMs);
+        var series = new JArray(samples
+            .Where(s => !(s.Final && s.Result == null && s.Ok)) // drop the pure end-marker
+            .Select(s => new JObject
+            {
+                ["seq"] = s.Seq,
+                ["ok"] = s.Ok,
+                ["result"] = s.Result,
+                ["elapsedMs"] = s.ElapsedMs,
+                ["error"] = s.Error?.Message,
+            }));
+
+        return ToolResult(new JObject
+        {
+            ["endpoint"] = endpoint,
+            ["expression"] = expression,
+            ["intervalMs"] = intervalMs,
+            ["durationMs"] = durationMs,
+            ["sampleCount"] = series.Count,
+            ["samples"] = series,
+        }, isError: false);
     }
 
     private static async Task<JObject> WorkspaceSnapshotToolAsync(JObject arguments)
