@@ -2,4 +2,8 @@
   <assembly fullname="Ecs.Feval.Core" preserve="all" />
   <assembly fullname="Ecs.Feval.Transport" preserve="all" />
   <assembly fullname="Ecs.Feval.UnityBridge" preserve="all" />
+  <!-- The console installs itself via RuntimeInitializeOnLoadMethod; without this the
+       whole assembly is stripped (nothing statically references it) and no console,
+       toggle button, or touch gesture ever appears. -->
+  <assembly fullname="Ecs.Feval.Console" preserve="all" />
 </linker>

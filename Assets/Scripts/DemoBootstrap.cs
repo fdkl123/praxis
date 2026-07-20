@@ -42,6 +42,10 @@ public sealed class DemoBootstrap : MonoBehaviour
             {
                 InstallConsole = true,
             });
+            // Explicit reference so the console assembly is part of the build graph and
+            // gets loaded (an assembly nothing references is never included, so its
+            // RuntimeInitializeOnLoadMethod auto-installer would never run).
+            Ecs.Feval.Ui.FevalConsole.Install();
             _status = service != null
                 ? $"Feval2 {Ecs.Feval.FevalRuntimeInfo.Version}  tcp:9977 udp:9978  [{LocalIps()}]"
                 : "Feval2 REFUSED (non-development build?)";

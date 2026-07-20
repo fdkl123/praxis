@@ -1,19 +1,23 @@
-using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+// Ecs.Feval.Text (SourceText's namespace) shadows the simple name 'Text', so uGUI's
+// Text widget is referenced fully-qualified as UnityEngine.UI.Text throughout this file.
+using UiText = UnityEngine.UI.Text;
 
 namespace Ecs.Feval.Ui
 {
     /// <summary>
-    /// Builds the whole terminal hierarchy in code — no prefab, no bundled assets beyond
-    /// TMP's default font. Top-half overlay: output (ScrollRect + one rich-text TMP block),
-    /// input row (TMP_InputField + Run + ▲/▼ history + ✕ close).
+    /// Builds the whole terminal hierarchy in code — no prefab, no imported assets. Uses
+    /// legacy uGUI Text/InputField with Unity's built-in font (TextMeshPro would need the
+    /// "TMP Essentials" font asset imported into the project, which renders blank on device
+    /// builds that skip it). Top-half overlay: output (ScrollRect + one rich-text block),
+    /// input row (InputField + Run + ▲/▼ history + ✕ close).
     /// </summary>
     public sealed class ConsoleView : MonoBehaviour
     {
-        public TMP_InputField Input { get; private set; }
-        public TMP_Text Output { get; private set; }
+        public InputField Input { get; private set; }
+        public UiText Output { get; private set; }
         public ScrollRect Scroll { get; private set; }
 
         public System.Action OnRun;
@@ -44,6 +48,13 @@ namespace Ecs.Feval.Ui
         {
             Canvas.ForceUpdateCanvases();
             Scroll.verticalNormalizedPosition = 0f;
+        }
+
+        internal static Font BuiltinFont()
+        {
+            // 2022+ ships "LegacyRuntime.ttf"; older editors "Arial.ttf".
+            return Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf")
+                ?? Resources.GetBuiltinResource<Font>("Arial.ttf");
         }
 
         private void Build()
@@ -96,10 +107,11 @@ namespace Ecs.Feval.Ui
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             Scroll.content = content;
 
-            Output = AddText(content.gameObject, "", 24f);
-            Output.richText = true;
-            Output.enableWordWrapping = true;
-            Output.alignment = TextAlignmentOptions.BottomLeft;
+            Output = AddText(content.gameObject, "", 24);
+            Output.supportRichText = true;
+            Output.horizontalOverflow = HorizontalWrapMode.Wrap;
+            Output.verticalOverflow = VerticalWrapMode.Overflow;
+            Output.alignment = TextAnchor.LowerLeft;
 
             // ----- input row
             var row = NewRect("InputRow", panel);
@@ -119,7 +131,7 @@ namespace Ecs.Feval.Ui
 
         // ---------------------------------------------------------------- widgets
 
-        private TMP_InputField BuildInputField(RectTransform row, float rightInset)
+        private InputField BuildInputField(RectTransform row, float rightInset)
         {
             var fieldRect = NewRect("Input", row);
             fieldRect.anchorMin = new Vector2(0f, 0f);
@@ -130,31 +142,37 @@ namespace Ecs.Feval.Ui
             var background = fieldRect.gameObject.AddComponent<Image>();
             background.color = new Color(0.12f, 0.12f, 0.12f, 0.95f);
 
-            var field = fieldRect.gameObject.AddComponent<TMP_InputField>();
+            var field = fieldRect.gameObject.AddComponent<InputField>();
 
             var textArea = NewRect("TextArea", fieldRect);
             Stretch(textArea, 8f, 4f);
             textArea.gameObject.AddComponent<RectMask2D>();
 
-            var text = AddText(NewRect("Text", textArea).gameObject, "", 26f);
+            var text = AddText(NewRect("Text", textArea).gameObject, "", 26);
             Stretch((RectTransform)text.transform);
-            text.alignment = TextAlignmentOptions.MidlineLeft;
-            text.enableWordWrapping = false;
+            text.alignment = TextAnchor.MiddleLeft;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            text.supportRichText = false;
 
             var placeholder = AddText(NewRect("Placeholder", textArea).gameObject,
-                "C# expression…  (:help for commands)", 26f);
+                "C# expression…  (:help for commands)", 26);
             Stretch((RectTransform)placeholder.transform);
-            placeholder.alignment = TextAlignmentOptions.MidlineLeft;
+            placeholder.alignment = TextAnchor.MiddleLeft;
             placeholder.color = new Color(1f, 1f, 1f, 0.25f);
-            placeholder.fontStyle = FontStyles.Italic;
+            placeholder.fontStyle = FontStyle.Italic;
 
-            field.textViewport = textArea;
             field.textComponent = text;
             field.placeholder = placeholder;
-            field.lineType = TMP_InputField.LineType.MultiLineSubmit;
-            field.onFocusSelectAll = false;
-            field.restoreOriginalTextOnEscape = true;
-            field.onSubmit.AddListener(_ => OnRun?.Invoke());
+            field.lineType = InputField.LineType.SingleLine;
+            field.onEndEdit.AddListener(_ =>
+            {
+                if (Input.wasCanceled) return;
+                // Enter on desktop / keyboard "done" on mobile submits
+                if (!Application.isMobilePlatform ||
+                    UnityEngine.Input.GetKeyDown(KeyCode.Return) ||
+                    UnityEngine.Input.GetKeyDown(KeyCode.KeypadEnter))
+                    OnRun?.Invoke();
+            });
             return field;
         }
 
@@ -174,20 +192,18 @@ namespace Ecs.Feval.Ui
             var button = rect.gameObject.AddComponent<Button>();
             button.onClick.AddListener(onClick);
 
-            var text = AddText(NewRect("Label", rect).gameObject, label, 26f);
+            var text = AddText(NewRect("Label", rect).gameObject, label, 26);
             Stretch((RectTransform)text.transform);
-            text.alignment = TextAlignmentOptions.Center;
+            text.alignment = TextAnchor.MiddleCenter;
         }
 
-        private static TMP_Text AddText(GameObject go, string content, float size)
+        private static UiText AddText(GameObject go, string content, int size)
         {
-            var text = go.AddComponent<TextMeshProUGUI>();
+            var text = go.AddComponent<UiText>();
+            text.font = BuiltinFont();
             text.text = content;
-            text.fontSize = size;
+            text.fontSize = Screen.dpi > 350f ? Mathf.RoundToInt(size * 1.25f) : size;
             text.color = Color.white;
-            // font-size floor for high-DPI phones (dpi 0 = unknown, keep default)
-            if (Screen.dpi > 350f)
-                text.fontSize = size * 1.25f;
             return text;
         }
 

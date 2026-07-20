@@ -72,10 +72,11 @@ namespace Ecs.Feval.Ui
             labelRect.anchorMax = Vector2.one;
             labelRect.offsetMin = Vector2.zero;
             labelRect.offsetMax = Vector2.zero;
-            var label = labelGo.AddComponent<TMPro.TextMeshProUGUI>();
+            var label = labelGo.AddComponent<UnityEngine.UI.Text>();
+            label.font = ConsoleView.BuiltinFont();
             label.text = ">_";
-            label.fontSize = 40f;
-            label.alignment = TMPro.TextAlignmentOptions.Center;
+            label.fontSize = 40;
+            label.alignment = TextAnchor.MiddleCenter;
             label.color = Color.white;
         }
 
