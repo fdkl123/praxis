@@ -41,9 +41,11 @@ namespace Ecs.Feval.Editor
             PlayerSettings.applicationIdentifier = "com.ecs.feval2.sandbox";
             // "Auto" may miss raw-socket usage under IL2CPP stripping → no INTERNET permission
             PlayerSettings.Android.forceInternetPermission = true;
-            EditorUserBuildSettings.development = true;
+            // A debug/eval build wants the whole engine API surface reachable by reflection;
+            // default High stripping removes everything game code doesn't statically reference.
+            PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.Android, ManagedStrippingLevel.Disabled);
 
-            RunBuild("Builds/feval2-sandbox.apk", BuildTarget.Android, stripFeval: false);
+            RunBuild("Builds/feval2-sandbox.apk", BuildTarget.Android, stripFeval: false, development: true);
         }
 
         /// <summary>Android build with FEVAL_DISABLE — verifies the package strips completely.</summary>
@@ -52,9 +54,8 @@ namespace Ecs.Feval.Editor
             ConfigureAndroidToolchain();
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
-            EditorUserBuildSettings.development = false;
 
-            RunBuild("Builds/feval2-stripped.apk", BuildTarget.Android, stripFeval: true);
+            RunBuild("Builds/feval2-stripped.apk", BuildTarget.Android, stripFeval: true, development: false);
         }
 
         /// <summary>Creates the sandbox scene on first use (camera + light; DemoBootstrap self-installs).</summary>
@@ -71,7 +72,7 @@ namespace Ecs.Feval.Editor
             return path;
         }
 
-        private static void RunBuild(string outputPath, BuildTarget target, bool stripFeval)
+        private static void RunBuild(string outputPath, BuildTarget target, bool stripFeval, bool development)
         {
             var group = BuildPipeline.GetBuildTargetGroup(target);
             var originalDefines = PlayerSettings.GetScriptingDefineSymbolsForGroup(group);
@@ -87,12 +88,14 @@ namespace Ecs.Feval.Editor
 
             try
             {
+                // EditorUserBuildSettings.development is IGNORED with explicit
+                // BuildPlayerOptions — Development must go through options
                 var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
                 {
                     scenes = scenes,
                     locationPathName = outputPath,
                     target = target,
-                    options = BuildOptions.None,
+                    options = development ? BuildOptions.Development : BuildOptions.None,
                 });
 
                 var summary = report.summary;
