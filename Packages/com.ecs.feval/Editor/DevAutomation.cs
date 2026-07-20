@@ -39,6 +39,8 @@ namespace Ecs.Feval.Editor
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.SetApiCompatibilityLevel(BuildTargetGroup.Android, ApiCompatibilityLevel.NET_Standard);
             PlayerSettings.applicationIdentifier = "com.ecs.feval2.sandbox";
+            // "Auto" may miss raw-socket usage under IL2CPP stripping → no INTERNET permission
+            PlayerSettings.Android.forceInternetPermission = true;
             EditorUserBuildSettings.development = true;
 
             RunBuild("Builds/feval2-sandbox.apk", BuildTarget.Android, stripFeval: false);
@@ -72,7 +74,8 @@ namespace Ecs.Feval.Editor
         private static void RunBuild(string outputPath, BuildTarget target, bool stripFeval)
         {
             var group = BuildPipeline.GetBuildTargetGroup(target);
-            var defines = PlayerSettings.GetScriptingDefineSymbolsForGroup(group)
+            var originalDefines = PlayerSettings.GetScriptingDefineSymbolsForGroup(group);
+            var defines = originalDefines
                 .Split(';').Where(d => d.Length > 0 && d != "FEVAL_DISABLE").ToList();
             if (stripFeval)
                 defines.Add("FEVAL_DISABLE");
@@ -82,18 +85,28 @@ namespace Ecs.Feval.Editor
             if (scenes.Length == 0)
                 scenes = new[] { EnsureDemoScene() };
 
-            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            try
             {
-                scenes = scenes,
-                locationPathName = outputPath,
-                target = target,
-                options = BuildOptions.None,
-            });
+                var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+                {
+                    scenes = scenes,
+                    locationPathName = outputPath,
+                    target = target,
+                    options = BuildOptions.None,
+                });
 
-            var summary = report.summary;
-            Console.WriteLine($"[Feval2Build] result={summary.result} size={summary.totalSize} errors={summary.totalErrors} output={outputPath}");
-            if (summary.result != BuildResult.Succeeded)
-                EditorApplication.Exit(1);
+                var summary = report.summary;
+                Console.WriteLine($"[Feval2Build] result={summary.result} size={summary.totalSize} errors={summary.totalErrors} output={outputPath}");
+                if (summary.result != BuildResult.Succeeded)
+                    EditorApplication.Exit(1);
+            }
+            finally
+            {
+                // a leaked FEVAL_DISABLE would compile this very class out of existence,
+                // making every later -executeMethod fail with "class could not be found"
+                PlayerSettings.SetScriptingDefineSymbolsForGroup(group,
+                    string.Join(";", originalDefines.Split(';').Where(d => d.Length > 0 && d != "FEVAL_DISABLE")));
+            }
             EditorApplication.Exit(0);
         }
     }
