@@ -43,6 +43,29 @@ For AI agents (MCP):
 claude mcp add praxis -- praxis mcp --default-endpoint 127.0.0.1:9977
 ```
 
+## AI skill (Claude Code)
+
+This repo ships a Claude Code **skill** at [`.claude/skills/praxis/SKILL.md`](.claude/skills/praxis/SKILL.md).
+It teaches an agent to reach for Praxis on "debug the running game" tasks and to use it well:
+connect first (and what to do when the game isn't reachable), orient with a `workspace_snapshot`,
+form a hypothesis, `observe` values over time, `eval` to verify/act, and self-correct from Praxis's
+positioned errors — plus the interpreter's quirks (no `await`, `var x = …` returns nothing, session
+persistence, fully-qualify or `using`, …) so it doesn't waste turns.
+
+**How to use it:**
+
+1. Register the MCP server (above) so the agent has the `praxis_*` tools.
+2. Make the skill available to Claude Code — it's a project skill:
+   - Working in this repo, it's picked up automatically from `.claude/skills/`.
+   - To use it from *another* Unity project, copy the `.claude/skills/praxis/` folder into that
+     project's `.claude/skills/`, or into `~/.claude/skills/` to enable it globally.
+3. Then just ask naturally — "why aren't the enemies dying in the running game?", "what's in the
+   scene right now?", "watch the player's HP for 3 seconds" — and the agent will drive Praxis
+   (discover → snapshot → observe → eval) instead of guessing from source.
+
+The skill needs a **running** dev build / Play Mode with the service started (see Quick start); if
+nothing is reachable it will tell you which precondition is missing rather than spin.
+
 ## Documentation
 
 See [`Docs/`](Docs/README.md): language reference, architecture, wire protocol, CLI & MCP reference, and the integration guide.
