@@ -1,0 +1,26 @@
+{
+    "name": "Praxis.Tests.Editor",
+    "rootNamespace": "Praxis.Tests",
+    "references": [
+        "Praxis.Core",
+        "Praxis.Transport",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS",
+        "!PRAXIS_DISABLE"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

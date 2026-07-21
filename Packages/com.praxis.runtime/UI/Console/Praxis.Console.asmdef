@@ -1,0 +1,20 @@
+{
+    "name": "Praxis.Console",
+    "rootNamespace": "Praxis.Ui",
+    "references": [
+        "Praxis.Core",
+        "Praxis.UnityBridge",
+        "Unity.TextMeshPro"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "!PRAXIS_DISABLE"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

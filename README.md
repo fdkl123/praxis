@@ -1,57 +1,66 @@
-# Feval2 — Unity Embedded C# Runtime
+# Praxis — AI Execution Engine for Unity
 
-嵌入 Unity 运行时的 C# 执行环境。自研表达式/语句解释器（无 Roslyn、无 codegen，IL2CPP/HybridCLR 兼容），从旧内部工具 Feval 完全重写，修复其全部 11 项已知语法缺陷（`==`、括号、索引赋值、结构体写回、null 拼接等——见 `FevalFlawsRegression.cs`）。
+**Run C# live inside your running game — from the in-game console, your terminal, the Unity Editor, or an AI agent.**
 
-## 能力
+Praxis is an embedded C# runtime for Unity: a self-built, reflection-based interpreter (no Roslyn, no codegen — **IL2CPP & HybridCLR compatible**) that evaluates C# expressions and statements against your live game state. Inspect and mutate objects, run LINQ and control flow, batch-edit the scene, and let AI coding agents execute, observe, and fix code in the actual running build.
 
-- **语言**：C# 表达式全集 + 语句/控制流（if/for/foreach/while/块/break/continue）+ 泛型（显式/推断）+ Lambda/委托/LINQ 方法语法 + 初始化器/命名实参/元组/插值字符串；变量跨调用持久；`vars`/`usings`/`help` 内置命令；不支持的构造给带位置的定向报错
-- **四个入口**：
-  1. **游戏内控制台** — 纯代码构建 uGUI 终端（无 prefab），桌面反引号 / 移动端三指按住 0.5s 唤出，`:help` `:clear` `:log on|off`
-  2. **TCP 远程 + CLI** — `feval2 eval/repl/discover`（分帧 JSON 协议、UDP 局域网发现、`--scan CIDR` 兜底、`--json` 结构化输出）
-  3. **Editor 窗口** — `Window/Feval Console`，本地（Play Mode 外可用）/远程双模式
-  4. **MCP server** — `feval2 mcp`，AI agent 直连（见 [Docs/mcp-setup.md](Docs/mcp-setup.md)）
+## Why Praxis
 
-## 结构
+- **Four ways in, one runtime** — in-game console, TCP + CLI, Editor window, and an **MCP server** so AI agents (Claude Code, etc.) drive your game directly.
+- **Real C#, not a toy DSL** — expressions, statements, `if`/`for`/`foreach`/`while`, generics, lambdas, LINQ, string interpolation, tuples. Session variables persist across calls.
+- **Works on device** — verified on Android/IL2CPP (ARM64). The interpreter uses only safe reflection; no JIT.
+- **Built for AI** — `workspace_snapshot` gives an agent the whole scene/hierarchy/state in one call; `observe` streams a value over time. Collaborative debugging: a teammate on the phone and an AI on a laptop share the same live session.
 
-- `Packages/com.ecs.feval/` — 嵌入式 UPM 包
-  - `Core/` — 语言核心（纯 C#，零 Unity 依赖，241 项 NUnit 测试）
-  - `Transport/` — 线协议 + TCP/UDP（纯 .NET，与 CLI 源码共享）
-  - `RuntimeBridge/` — 唯一 Unity 感知层（服务宿主/主线程调度/Unity 格式化器）
-  - `UI/Console/`、`Editor/`、`Tests/`、`Samples~/BasicIntegration/`
-- `Tools/Feval.Cli/` — `feval2` dotnet tool（net9.0），含 MCP server
-- `Tools/Feval.Core.Tests/` — 镜像 csproj：`dotnet test` 快速迭代（无需 Unity）
-
-## 快速开始
-
-```bash
-# 单元测试（3 秒）
-dotnet test Tools/Feval.Core.Tests
-
-# CLI
-dotnet build Tools/Feval.Cli/src/Feval.Cli
-
-# Unity 2022.3.62f2 打开本工程并 Play，然后：
-feval2 discover
-feval2 eval 127.0.0.1:9977 -e "UnityEngine.Time.frameCount" --json
-feval2 repl
-```
-
-## 集成到游戏
+## Quick start
 
 ```csharp
-#if !FEVAL_DISABLE
-Ecs.Feval.Unity.FevalService.Start(new Ecs.Feval.Unity.FevalServiceConfig { InstallConsole = true });
+// In your game (development builds only):
+#if !PRAXIS_DISABLE
+Praxis.Unity.PraxisService.Start(new Praxis.Unity.PraxisServiceConfig { InstallConsole = true });
+Praxis.Ui.PraxisConsole.Install();
 #endif
 ```
 
-发布版在 Player Settings 加 `FEVAL_DISABLE` 宏：全部四个 asmdef 通过 defineConstraints 整体剥离（有专门的 stripped 构建验证：`DevAutomation.BuildAndroidStripped`）。
+Open the in-game console: backquote key (desktop), the on-screen `>_` button, or a three-finger hold (mobile). Type any C#:
 
-## Android / IL2CPP
+```csharp
+UnityEngine.Time.frameCount
+var weak = FindObjectsOfType<Enemy>().Where(e => e.hp < 10).ToList();
+foreach (var e in weak) e.hp = 100;
+```
 
-- `Unity.exe -batchmode -executeMethod Ecs.Feval.Editor.DevAutomation.BuildAndroid`（自动配置内嵌 SDK/NDK/JDK/Gradle）
-- 解释器只用反射（无 Emit/Expression.Compile）；包内 link.xml 保自身；游戏自身类型被裁剪时绑定错误会附 link.xml 提示
-- Lambda 适配器（`InterpretedFunc<>`）依赖 full generic sharing（2022+ 默认），值类型实参缺 AOT 实例化时给定向报错
+From your terminal:
 
-## 安全
+```bash
+praxis discover                                   # find running games on the LAN
+praxis eval 127.0.0.1:9977 -e "UnityEngine.Time.frameCount"
+praxis repl 127.0.0.1:9977                         # interactive
+```
 
-仅开发环境：非 development build 默认拒绝启动（`ForceEnable` 可覆盖，不建议）；LAN 明文协议，勿暴露公网。
+For AI agents (MCP):
+
+```bash
+claude mcp add praxis -- praxis mcp --default-endpoint 127.0.0.1:9977
+```
+
+## Documentation
+
+See [`Docs/`](Docs/README.md): language reference, architecture, wire protocol, CLI & MCP reference, and the integration guide.
+
+## Layout
+
+- `Packages/com.praxis.runtime/` — the UPM package (the product)
+  - `Core/` — language core, pure C#, zero Unity dependency
+  - `Transport/` — wire protocol + TCP/UDP (pure .NET, shared with the CLI by source)
+  - `RuntimeBridge/` — the only Unity-aware layer
+  - `UI/Console/`, `Editor/`, `Tests/`, `Samples~/`
+- `Tools/Praxis.Cli/` — the `praxis` dotnet tool (net9.0), with the MCP server built in
+- `Assets/` — the sandbox/demo project
+
+## Security
+
+Praxis is a development tool: it opens a LAN TCP service that executes arbitrary C# in your process. It **refuses to start outside development builds / the Editor** unless you explicitly opt in, and ships a `PRAXIS_DISABLE` define that strips the entire package from release builds. There is no TLS — do not expose it to untrusted networks. See the integration guide.
+
+## License
+
+See [LICENSE](LICENSE).

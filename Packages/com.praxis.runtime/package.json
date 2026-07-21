@@ -1,0 +1,21 @@
+{
+  "name": "com.praxis.runtime",
+  "version": "0.1.0",
+  "displayName": "Praxis2 - Unity Embedded C# Runtime",
+  "description": "Embedded C# runtime for Unity daily development debugging: expression/statement interpreter, TCP remote eval, in-game console, Editor window, and MCP server for AI agents.",
+  "unity": "2022.3",
+  "dependencies": {
+    "com.unity.nuget.newtonsoft-json": "3.2.1",
+    "com.unity.textmeshpro": "3.0.6"
+  },
+  "author": {
+    "name": "ECS"
+  },
+  "samples": [
+    {
+      "displayName": "Basic Integration",
+      "description": "Minimal PraxisService setup example",
+      "path": "Samples~/BasicIntegration"
+    }
+  ]
+}

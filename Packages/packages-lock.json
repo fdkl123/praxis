@@ -1,7 +1,7 @@
 {
   "dependencies": {
-    "com.ecs.feval": {
-      "version": "file:com.ecs.feval",
+    "com.praxis.runtime": {
+      "version": "file:com.praxis.runtime",
       "depth": 0,
       "source": "embedded",
       "dependencies": {

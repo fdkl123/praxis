@@ -1,0 +1,16 @@
+{
+    "name": "Praxis.Core",
+    "rootNamespace": "Praxis",
+    "references": [],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "!PRAXIS_DISABLE"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": true
+}

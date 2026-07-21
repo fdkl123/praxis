@@ -1,0 +1,23 @@
+{
+    "name": "Praxis.Editor",
+    "rootNamespace": "Praxis.Editor",
+    "references": [
+        "Praxis.Core",
+        "Praxis.Transport",
+        "Praxis.UnityBridge",
+        "Praxis.Console"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "!PRAXIS_DISABLE"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

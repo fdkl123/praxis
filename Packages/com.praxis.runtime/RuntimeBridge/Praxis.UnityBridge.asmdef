@@ -1,0 +1,19 @@
+{
+    "name": "Praxis.UnityBridge",
+    "rootNamespace": "Praxis.Unity",
+    "references": [
+        "Praxis.Core",
+        "Praxis.Transport"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "!PRAXIS_DISABLE"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
