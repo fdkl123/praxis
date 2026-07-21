@@ -1,0 +1,18 @@
+Copyright (c) 2026 <Your Publisher Name>. All rights reserved.
+
+Praxis — AI Execution Engine for Unity.
+
+This software is distributed as a commercial Unity Asset Store product and is
+governed by the Unity Asset Store End User License Agreement (Unity EULA):
+https://unity.com/legal/as-terms
+
+Unless you have obtained this software through the Unity Asset Store or a
+separate written license from the copyright holder, you have no rights to use,
+copy, modify, or distribute it.
+
+--- REPLACE THIS FILE before publishing ---
+Choose the model you actually want to ship under:
+  * Commercial (Asset Store): keep the Unity EULA reference above and fill in
+    the publisher name / year.
+  * Open source: replace this entire file with the chosen license text
+    (e.g. MIT, Apache-2.0). Note that once published you cannot easily revoke it.
