@@ -365,6 +365,23 @@ namespace Praxis.Evaluation
                     $"'{candidatePath}' is not a known type or namespace", member.Span);
             }
 
+            // Nullable<T> members: a boxed nullable erases to its underlying type at runtime,
+            // so Value/HasValue/GetValueOrDefault must be served from the static type.
+            if (!target.IsMeta && Nullable.GetUnderlyingType(target.StaticType) is Type underlying)
+            {
+                switch (member.Name)
+                {
+                    case "HasValue": return EvalValue.Of(!target.IsNull);
+                    case "Value":
+                        if (target.IsNull)
+                            throw new PraxisRuntimeException(ErrorCodes.NullReference,
+                                "Nullable object must have a value", member.Span);
+                        return EvalValue.Of(target.Value, underlying);
+                    case "GetValueOrDefault":
+                        break; // method form handled by invocation; property-style not valid
+                }
+            }
+
             var (declaringType, instance) = TargetOf(target, member);
 
             if (member.IsNullConditional && !target.IsMeta && target.IsNull)

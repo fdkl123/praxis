@@ -40,15 +40,16 @@ namespace Praxis.Binding
             var closed = new Type[typeParams.Length];
             for (var i = 0; i < typeParams.Length; i++)
             {
-                if (!map.TryGetValue(typeParams[i], out closed[i]))
-                {
-                    // Pragmatic divergence from C#: type params only reachable through an
-                    // interpreted-lambda argument (Select's TResult) carry no runtime type
-                    // info — bind them to object. The interpreter works on runtime types,
-                    // so IEnumerable<object> chains keep composing; constraints that
-                    // reject object surface via the MakeGenericMethod catch below.
-                    closed[i] = typeof(object);
-                }
+                if (map.TryGetValue(typeParams[i], out closed[i]))
+                    continue;
+
+                // A type param reachable only through an interpreted lambda's RETURN position
+                // (e.g. Select's TResult) carries no static type. Recover it by running the
+                // selector once against the first element of the source sequence, so
+                // `xs.Select(x => x * 2)` infers IEnumerable<int>, not IEnumerable<object>,
+                // and downstream `Sum()` resolves. Falls back to object when unsampleable.
+                closed[i] = InferFromLambdaReturn(definition, parameters, arguments, typeParams[i], map)
+                            ?? typeof(object);
             }
 
             try
@@ -59,6 +60,71 @@ namespace Praxis.Binding
             {
                 return null; // constraint violation
             }
+        }
+
+        /// <summary>
+        /// Finds a lambda argument whose delegate return type is <paramref name="target"/>,
+        /// runs its interpreted body against a sample element drawn from a source sequence
+        /// argument, and returns the runtime type of the result. Handles single-parameter
+        /// selectors (the common LINQ case); returns null when it can't sample safely.
+        /// </summary>
+        private static Type InferFromLambdaReturn(System.Reflection.MethodInfo definition,
+            System.Reflection.ParameterInfo[] parameters, IReadOnlyList<EvalValue> arguments,
+            Type target, Dictionary<Type, Type> map)
+        {
+            for (var i = 0; i < parameters.Length && i < arguments.Count; i++)
+            {
+                var pType = parameters[i].ParameterType;
+                if (!pType.IsGenericType) continue;
+                if (!(arguments[i].Value is Invocation.LambdaValue lambda)) continue;
+
+                var delegateArgs = pType.GetGenericArguments();
+                var ret = delegateArgs[delegateArgs.Length - 1];   // Func<...,TResult> return
+                if (!ret.IsGenericParameter || ret != target) continue;
+
+                var inputCount = delegateArgs.Length - 1;
+                if (inputCount != lambda.ParameterCount || inputCount != 1) continue; // single-arg selectors only
+
+                // resolve the input type (Func<TSource,...>) from what we've mapped so far
+                var inputParam = delegateArgs[0];
+                var inputType = inputParam.IsGenericParameter
+                    ? (map.TryGetValue(inputParam, out var mapped) ? mapped : null)
+                    : inputParam;
+                if (inputType == null) continue;
+
+                if (!TryFirstElement(arguments, inputType, out var sample)) continue;
+                try
+                {
+                    var result = lambda.Body(new[] { sample });
+                    return result?.GetType() ?? typeof(object);
+                }
+                catch
+                {
+                    return null; // selector threw on the sample — don't guess
+                }
+            }
+            return null;
+        }
+
+        /// <summary>First element of a source-sequence argument whose element is compatible with the selector input.</summary>
+        private static bool TryFirstElement(IReadOnlyList<EvalValue> arguments, Type inputType, out object first)
+        {
+            first = null;
+            foreach (var arg in arguments)
+            {
+                if (arg.IsNull || !(arg.Value is System.Collections.IEnumerable seq) || arg.Value is string)
+                    continue;
+                foreach (var item in seq)
+                {
+                    if (item == null || inputType.IsInstanceOfType(item))
+                    {
+                        first = item;
+                        return item != null; // a null first element gives no type info
+                    }
+                    break; // element type doesn't match this selector's input; try next arg
+                }
+            }
+            return false;
         }
 
         private static void Unify(Type parameter, Type argument, Dictionary<Type, Type> map, int depth)

@@ -112,6 +112,15 @@ namespace Praxis.Tests
         }
 
         [Test]
+        public void Linq_ProjectionResultTypeInferred()
+        {
+            // Select's TResult is recovered by sampling the selector, so the projected
+            // sequence is IEnumerable<int> and Sum/Max resolve (differential-test regression).
+            Assert.AreEqual(12, Eval("new[] { 1, 2, 3 }.Select(x => x * 2).Sum()"));
+            Assert.AreEqual(6, Eval("new[] { 1, 2, 3 }.Select(x => x * 2).Max()"));
+        }
+
+        [Test]
         public void ExtensionMethod_RequiresUsing()
         {
             var isolated = new PraxisRuntime(initialUsings: new[] { "System", "System.Collections.Generic" });

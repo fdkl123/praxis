@@ -72,6 +72,17 @@ namespace Praxis.Tests
         }
 
         [Test]
+        public void NullableMembers()
+        {
+            // a boxed nullable erases to its underlying type at runtime; Value/HasValue must
+            // be served from the static type (differential-test regression)
+            Assert.AreEqual(5, Eval("((int?)5).Value"));
+            Assert.AreEqual(true, Eval("((int?)5).HasValue"));
+            Assert.AreEqual(false, Eval("((int?)null).HasValue"));
+            Assert.AreEqual(5, Eval("(int?)null ?? 5"));
+        }
+
+        [Test]
         public void GroupingStillWorks()
         {
             Assert.AreEqual(9, Eval("(1 + 2) * 3"));

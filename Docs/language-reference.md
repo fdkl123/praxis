@@ -83,3 +83,23 @@ Every error carries an error code, `(line, col)`, and a caret marker. Code range
 ```
 
 The `SemanticCorrectnessTests` suite pins these semantics against the pitfalls naive reflection interpreters commonly get wrong.
+
+## Differences from a compiler (Roslyn)
+
+Praxis is checked against Roslyn's `CSharpScript` by a differential test harness
+(`Tools/Praxis.DiffTest`) over a broad expression battery. All results match except a small,
+documented set where a **dynamic interpreter** intentionally differs from a **compiler** —
+none are wrong values, and the harness fails only on divergences outside this set:
+
+- **Runtime-unchecked arithmetic/conversions.** Roslyn rejects *constant* overflow at compile
+  time (`2147483647 + 1`, `(byte)300`, `(uint)-1`, `(short)70000`, `uint.MaxValue + 1u`); Praxis
+  has no constant-folding phase and simply computes the unchecked runtime result — which is what
+  the same code does at runtime in C#, and what you want at a REPL.
+- **The untyped `null` literal.** `null ?? 5` is a compile error in C# (the literal has no type);
+  Praxis resolves it dynamically to `5`.
+- **Type-only differences (values equal).** `1u + 1` is `uint` in C# because the `int` constant
+  provably fits `uint`; Praxis, working on runtime types, yields `long` (as the non-constant form
+  `1u + i` does in C#). `true ? 1 : 2.0` has static common type `double` in C# (→ `1.0`); Praxis
+  returns the taken branch's value `1` (int). The numeric value is identical; only the boxed type
+  differs.
+

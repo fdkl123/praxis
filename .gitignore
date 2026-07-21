@@ -32,3 +32,7 @@ crashlytics-build.properties
 Tools/**/bin/
 Tools/**/obj/
 Tools/**/nupkg/
+
+# DiffTest build output
+Tools/**/bin/
+Tools/**/obj/
