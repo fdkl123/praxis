@@ -28,11 +28,7 @@ crashlytics-build.properties
 *.user
 *.suo
 
-# dotnet (CLI tool)
+# dotnet (CLI tool + dev harnesses)
 Tools/**/bin/
 Tools/**/obj/
 Tools/**/nupkg/
-
-# DiffTest build output
-Tools/**/bin/
-Tools/**/obj/
