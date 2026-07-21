@@ -1,52 +1,54 @@
-# Feval2 MCP — 让 AI agent 在运行中的 Unity 里执行 C#
+# Praxis MCP — let AI agents execute C# in your running Unity game
 
-## 安装
+The MCP server is built into the CLI as `praxis mcp` (single binary — install once, get both the CLI and the MCP server). Pure stdio: no console windows, structured JSON results, hard timeouts.
+
+## Install
 
 ```bash
-# 打包并安装 CLI（含 MCP server）
-cd Tools/Feval.Cli/src/Feval.Cli
+cd Tools/Praxis.Cli/src/Praxis.Cli
 dotnet pack -c Release
-dotnet tool install --global Ecs.Feval.Cli --add-source ./nupkg
-# 或开发期直接用构建产物: Tools/Feval.Cli/src/Feval.Cli/bin/Debug/net9.0/feval2.exe
+dotnet tool install --global Praxis.Cli --add-source ./nupkg
+# or, during development: Tools/Praxis.Cli/src/Praxis.Cli/bin/Debug/net9.0/praxis.exe
 ```
 
-## 注册到 Claude Code
+## Register with Claude Code
 
 ```bash
-claude mcp add feval2 -- feval2 mcp --default-endpoint 127.0.0.1:9977
+claude mcp add praxis -- praxis mcp --default-endpoint 127.0.0.1:9977
 ```
 
-## 工具
+## Tools
 
-| 工具 | 参数 | 用途 |
+| Tool | Parameters | Purpose |
 |---|---|---|
-| `feval_eval` | `expressions: string[]`, `endpoint?`, `timeout_ms?` | 在运行中的 Unity 里执行 C#（表达式/语句/控制流/LINQ/lambda，变量跨调用持久） |
-| `feval_discover` | `timeout_ms?` | UDP 广播发现局域网内的 Unity Editor/真机 |
-| `feval_context_info` | `endpoint?` | 端点信息：app/设备/Unity 版本/平台 |
+| `praxis_eval` | `expressions: string[]`, `endpoint?`, `timeout_ms?` | Run C# in the live game (expressions/statements/control flow/LINQ/lambdas; variables persist) |
+| `praxis_discover` | `timeout_ms?` | Find Unity Editors/devices on the LAN via UDP broadcast |
+| `praxis_context_info` | `endpoint?` | App / device / Unity version / platform |
+| `praxis_workspace_snapshot` | `endpoint?`, `max_objects?` | Scenes / root hierarchy / variables / memory in one call |
+| `praxis_observe` | `expression`, `interval_ms?`, `duration_ms?`, `endpoint?` | Sample a value over time |
 
-## 典型 agent 工作流
+## Typical agent flow
 
-1. `feval_discover` → 找到设备（如 `172.20.160.102:9977`）
-2. `feval_context_info` → 确认 app 与版本
-3. `feval_eval`：
+1. `praxis_discover` → find a device (e.g. `192.168.1.5:9977`)
+2. `praxis_context_info` → confirm app and version
+3. `praxis_eval`:
    ```csharp
    using System.Linq
    var enemies = UnityEngine.Object.FindObjectsOfType<Enemy>().Where(e => e.hp < 10).ToList(); enemies.Count
    foreach (var e in enemies) { e.hp = 100; }
    ```
+4. `praxis_observe "player.hp" interval_ms=200 duration_ms=3000` → confirm the change over time
 
-## 取代旧 feval-runtime-debug skill
+## Why stdio + JSON matters
 
-旧 skill 用 1100 行 Python 通过 Win32 API 抓取控制台窗口驱动旧版 feval.exe。feval2 的 MCP 从设计上消灭了它的三个存在理由：
+Older screen-scraping approaches drove a console-window process via OS APIs. Praxis's MCP is pure stdio and structured:
 
-| 旧痛点 | feval2 MCP |
+| Old pain point | Praxis |
 |---|---|
-| `--no-console-fallback` 防弹窗 | 纯 stdio，永不创建窗口 |
-| 无结构化输出，靠屏幕抓取解析 | 每个结果都是 JSON（ok/result/resultType/elapsedMs/error{kind,message,position}） |
-| 无超时，卡死要人工干预 | 每工具硬超时 + 连接失败结构化 isError |
+| Popup console windows | Pure stdio, never creates a window |
+| Unstructured output, parsed by screen-scraping | Every result is JSON (with error code + position) |
+| No timeouts, hangs need manual intervention | Hard timeout per tool + structured isError |
 
-旧 skill 的语法陷阱清单（`==` 无效、无括号、索引赋值静默失败等）在 feval2 中**全部不存在**——按真实 C# 语义自研实现，231 项回归测试保障。
+## Security
 
-## 安全
-
-仅开发环境使用：非 development build 默认拒绝启动；LAN 明文协议，勿暴露公网。
+Development-only. The service refuses to start outside development builds / the Editor unless explicitly forced; plaintext LAN protocol, no TLS — do not expose to untrusted networks.

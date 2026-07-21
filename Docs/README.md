@@ -1,16 +1,15 @@
-# Feval2 文档
+# Praxis Documentation
 
-| 文档 | 内容 |
+| Document | Contents |
 |---|---|
-| [language-reference.md](language-reference.md) | 支持的 C# 语法全览、语义、错误模型、旧 Feval 缺陷对照 |
-| [architecture.md](architecture.md) | 分层设计、程序集依赖铁律、Core 执行分层、Pipeline、Context、IL2CPP |
-| [protocol.md](protocol.md) | 线协议 v2：分帧、握手、消息、发现、认证、观察机制 |
-| [cli-and-mcp.md](cli-and-mcp.md) | `feval2` CLI 命令、MCP server 工具、AI agent 工作流 |
-| [integration-guide.md](integration-guide.md) | 接入 Unity 工程的步骤 + IL2CPP/Android 部署坑清单 |
-| [mcp-setup.md](mcp-setup.md) | MCP 注册与取代旧 feval-runtime-debug skill |
+| [language-reference.md](language-reference.md) | Supported C# syntax, semantics, error model |
+| [architecture.md](architecture.md) | Layered design, assembly boundaries, execution pipeline, contexts, IL2CPP |
+| [protocol.md](protocol.md) | Wire protocol v2: framing, handshake, messages, discovery, auth, observe |
+| [cli-and-mcp.md](cli-and-mcp.md) | The `praxis` CLI and the MCP server tools + AI agent workflow |
+| [integration-guide.md](integration-guide.md) | Adding Praxis to a Unity project + IL2CPP/Android deployment checklist |
 
-顶层 [README](../README.md) 是快速上手；[CHANGELOG](../CHANGELOG.md) 是版本记录。
+Top-level [README](../README.md) is the quick start; [CHANGELOG](../CHANGELOG.md) tracks releases.
 
-## 一句话定位
+## What Praxis is
 
-Feval2 是嵌入 Unity 运行时的 C# 执行环境，四个入口（游戏内控制台 / CLI+TCP / Editor 窗口 / MCP），自研解释器修复了旧 Feval 全部已知缺陷，IL2CPP/HybridCLR 兼容，面向日常调试、运行时自动化，以及作为 AI agent 的执行后端。
+An embedded C# runtime for Unity: a reflection-based interpreter that evaluates C# expressions and statements against your live game. Four entry points (in-game console, CLI + TCP, Editor window, MCP server), built for daily debugging, runtime automation, and as an execution backend for AI coding agents.
