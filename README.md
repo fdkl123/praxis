@@ -1,5 +1,7 @@
 # Praxis — AI Execution Engine for Unity
 
+**English** · [简体中文](README.zh.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
+
 **Run C# live inside your running game — from the in-game console, your terminal, the Unity Editor, or an AI agent.**
 
 Praxis is an embedded C# runtime for Unity: a self-built, reflection-based interpreter (no Roslyn, no codegen — **IL2CPP & HybridCLR compatible**) that evaluates C# expressions and statements against your live game state. Inspect and mutate objects, run LINQ and control flow, batch-edit the scene, and let AI coding agents execute, observe, and fix code in the actual running build.
@@ -43,28 +45,42 @@ For AI agents (MCP):
 claude mcp add praxis -- praxis mcp --default-endpoint 127.0.0.1:9977
 ```
 
-## AI skill (Claude Code)
+## AI agent integration (Claude Code, Cursor, Codex, Trae, …)
 
-This repo ships a Claude Code **skill** at [`.claude/skills/praxis/SKILL.md`](.claude/skills/praxis/SKILL.md).
-It teaches an agent to reach for Praxis on "debug the running game" tasks and to use it well:
-connect first (and what to do when the game isn't reachable), orient with a `workspace_snapshot`,
-form a hypothesis, `observe` values over time, `eval` to verify/act, and self-correct from Praxis's
-positioned errors — plus the interpreter's quirks (no `await`, `var x = …` returns nothing, session
-persistence, fully-qualify or `using`, …) so it doesn't waste turns.
+Praxis ships an **agent playbook** that teaches a coding agent to reach for it on "debug the
+running game" tasks and to use it well: connect first (and what to do when the game isn't
+reachable), orient with a `workspace_snapshot`, form a hypothesis, `observe` values over time,
+`eval` to verify/act, and self-correct from Praxis's positioned errors — plus the interpreter's
+quirks (no `await`, `var x = …` returns nothing, session persistence, fully-qualify or `using`, …)
+so it doesn't waste turns.
+
+The canonical, tool-agnostic guide is [`Docs/agent-praxis-guide.md`](Docs/agent-praxis-guide.md).
+It's wired into each major agent tool through that tool's native rules mechanism — all pointing at
+the same guide, so there's one source of truth:
+
+| Tool | Entry point (auto-loaded by the tool) |
+|---|---|
+| **Claude Code** | [`.claude/skills/praxis/SKILL.md`](.claude/skills/praxis/SKILL.md) (project skill) |
+| **Cursor** | [`.cursor/rules/praxis.mdc`](.cursor/rules/praxis.mdc) (project rule) |
+| **Codex** / generic | [`AGENTS.md`](AGENTS.md) (repo-root agent instructions) |
+| **Trae** | [`.trae/rules/project_rules.md`](.trae/rules/project_rules.md) (project rules) |
 
 **How to use it:**
 
-1. Register the MCP server (above) so the agent has the `praxis_*` tools.
-2. Make the skill available to Claude Code — it's a project skill:
-   - Working in this repo, it's picked up automatically from `.claude/skills/`.
-   - To use it from *another* Unity project, copy the `.claude/skills/praxis/` folder into that
-     project's `.claude/skills/`, or into `~/.claude/skills/` to enable it globally.
+1. Give the agent the `praxis_*` tools by pointing its MCP config at the Praxis MCP server —
+   the stdio command is `praxis mcp --default-endpoint 127.0.0.1:9977` (for Claude Code:
+   `claude mcp add praxis -- praxis mcp --default-endpoint 127.0.0.1:9977`). No MCP support in
+   your tool? The agent can use the `praxis` CLI instead — every MCP tool has a CLI equivalent.
+2. Open this repo in your tool — the entry point above is picked up automatically. To use Praxis
+   from *another* Unity project, copy the matching file(s) into that project (e.g.
+   `.claude/skills/praxis/`, `.cursor/rules/praxis.mdc`, `AGENTS.md`, or `.trae/rules/`), or place
+   the Claude skill in `~/.claude/skills/` to enable it globally.
 3. Then just ask naturally — "why aren't the enemies dying in the running game?", "what's in the
-   scene right now?", "watch the player's HP for 3 seconds" — and the agent will drive Praxis
+   scene right now?", "watch the player's HP for 3 seconds" — and the agent drives Praxis
    (discover → snapshot → observe → eval) instead of guessing from source.
 
-The skill needs a **running** dev build / Play Mode with the service started (see Quick start); if
-nothing is reachable it will tell you which precondition is missing rather than spin.
+The playbook needs a **running** dev build / Play Mode with the service started (see Quick start);
+if nothing is reachable the agent will tell you which precondition is missing rather than spin.
 
 ## Documentation
 

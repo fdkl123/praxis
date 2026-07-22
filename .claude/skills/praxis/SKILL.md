@@ -15,109 +15,26 @@ description: >-
 
 # Praxis — driving a running Unity game
 
-Praxis lets you execute C# **inside a live Unity process**. Reach for it whenever the
-question is about *what the game is doing right now*, not about source code on disk.
-Prefer the MCP tools if available; otherwise use the `praxis` CLI (`praxis eval --json`,
-`praxis discover`). Default endpoint `127.0.0.1:9977`; on a device use the discovered IP.
+Praxis executes C# **inside a live Unity process**. Use it for questions about what the
+running game is doing *now* — not about source on disk. Prefer the MCP tools
+(`praxis_eval` / `praxis_discover` / `praxis_context_info` / `praxis_workspace_snapshot` /
+`praxis_observe`); otherwise the `praxis` CLI. Default endpoint `127.0.0.1:9977`.
 
-## 0. Connect first — don't spin
+**Read the full playbook: [`Docs/agent-praxis-guide.md`](../../../Docs/agent-praxis-guide.md).**
+It has the connection preconditions, error codes, and language quirks in detail. Essentials:
 
-Before any eval, confirm you can reach a running instance:
+1. **Connect first.** `praxis_discover` → `praxis_context_info`. If nothing/refused, **stop and
+   tell the user the likely precondition** (game not running / release build / not same LAN /
+   loopback-only / wrong endpoint) — don't loop.
+2. **Orient** with `praxis_workspace_snapshot` (scenes, hierarchy, vars, frame, memory). Read
+   names from it; don't guess `GameObject.Find("...")` strings.
+3. **Observe** values over time with `praxis_observe` — not an `eval` poll loop.
+4. **Read before you mutate** with `praxis_eval`; batch with LINQ. Mutations are real and
+   immediate — say what you changed.
+5. **Self-correct from the positioned error** (`FE0301` missing using, `FE0304`
+   member-not-found/stripped, `FE0402/0403` null/cast, `FE0404` loop cap) — don't thrash.
 
-1. `praxis_discover` (UDP broadcast). If it finds an endpoint, use it.
-2. `praxis_context_info` to confirm app / device / platform / Unity version.
-
-If discover returns **nothing** or connect is refused, **stop and surface the precondition
-to the user** — do not retry blindly more than once. The cause is almost always one of:
-
-- The game **isn't running** (not in Play Mode, or the built app is closed). Ask the user
-  to enter Play Mode / launch the build.
-- It's a **release build** — Praxis refuses to start outside development builds / the Editor.
-  Ask for a development build (or `ForceEnable`).
-- **Not on the same LAN**, or UDP is blocked. Ask for an explicit `host:port`, or use the
-  CLI's `praxis discover --scan 192.168.x.0/24` TCP fallback.
-- Wrong endpoint. Ask which IP/port the service logged on startup.
-
-State which of these it likely is; don't loop on discover.
-
-## 1. The debugging loop (orient → hypothesize → observe → verify → self-correct)
-
-**Orient with a snapshot, don't guess.** Call `praxis_workspace_snapshot` first — one cheap
-call gives you scenes, the root GameObject hierarchy, session variables, frame/time, and
-memory. Read object names from it instead of guessing `GameObject.Find("...")` strings.
-
-**Form a hypothesis** from the snapshot ("the 3 enemies are all at hp 0 but still active →
-death handler isn't firing").
-
-**Observe values that change over time** with `praxis_observe` (expression, interval_ms,
-duration_ms) — e.g. `player.hp`, `transform.position`, `Time.frameCount`. Do **not** poll by
-spamming `praxis_eval` in a loop; that's what observe is for.
-
-**Verify and act** with `praxis_eval`. Read before you mutate. Inspect state, then, if the
-task calls for it, change it or call methods. Batch with LINQ:
-
-```csharp
-using System.Linq
-var weak = UnityEngine.Object.FindObjectsOfType<Enemy>().Where(e => e.hp <= 0).ToList(); weak.Count
-foreach (var e in weak) { e.gameObject.SetActive(false); }
-```
-
-**Self-correct from the error, don't thrash.** Every Praxis error has a code and `(line,col)`:
-
-- `FE0304` member not found — often a typo; the message includes a **did-you-mean**
-  suggestion, use it. If the member clearly exists in source but is reported missing on an
-  IL2CPP build, it was **stripped** — tell the user to add it to a `link.xml` / `[Preserve]`;
-  don't keep retrying.
-- `FE0301` unknown identifier — usually a missing `using`. Add `using Some.Namespace` (it
-  persists for the session) or fully-qualify. The error lists the current usings.
-- `FE0302` unknown type — fully-qualify (`UnityEngine.SceneManagement.SceneManager`) or add the using.
-- `FE0403` invalid cast / `FE0402` null reference — inspect the actual runtime type first
-  (`obj.GetType().FullName`) before casting; use `?.` to probe nullable chains.
-- `FE0404` iteration limit — you wrote an unbounded loop; bound it.
-
-## 2. Language quirks — save yourself the wasted turns
-
-Praxis is an **interpreter**, following real C# semantics, with these boundaries:
-
-- **`await` is not interpreted.** For a Task, use `.Result`, `.GetAwaiter().GetResult()`, or
-  read `.Status` — never `await`.
-- **You cannot declare new types/methods/classes.** Praxis modifies and *composes* existing
-  code. To add genuinely new behavior/types at runtime, that's HybridCLR's job (hot-load a
-  new assembly); Praxis then drives it. Don't try `class Foo {...}`.
-- **`var x = expr;` is a declaration → returns "(no return value)".** To see a value, write
-  the bare expression, or end with a value-producing statement. `var n = list.Count` shows
-  nothing; `var n = list.Count; n` shows the count.
-- **The session persists.** Variables, `using` directives, and `ans` (last result) carry
-  across calls in the same session. Declare `using System.Linq` once. The in-game console and
-  a remote connection share the same session (collaborative debugging).
-- **Multi-statement submissions** use `;`; the result is the last value-producing statement.
-- **These work (don't avoid them):** struct write-back (`transform.position.x = 5` really
-  moves it), indexer assignment (`dict["k"] = v`, `arr[0] = v`), static members through an
-  instance, generics `GetComponent<Rigidbody>()`, lambdas/LINQ, string interpolation, tuples.
-- **Fully-qualify or `using`.** Bare `Time.frameCount` fails unless `UnityEngine` is imported;
-  `UnityEngine.Time.frameCount` always works. `1.5` is a `double`.
-- **Runs on the Unity main thread**, frame-budgeted. Keep evals quick; loops have an iteration
-  cap. Mutations are **real and immediate** — the running game changes. For a game the user
-  cares about, read/observe before mutating, and say what you changed.
-
-## 3. Quick reference
-
-| Goal | MCP tool | CLI |
-|---|---|---|
-| Find running instances | `praxis_discover` | `praxis discover [--scan CIDR]` |
-| Confirm what's connected | `praxis_context_info` | (in `--json` server field) |
-| Orient (scene/hierarchy/vars) | `praxis_workspace_snapshot` | — |
-| Inspect / mutate / call | `praxis_eval` | `praxis eval <host:port> -e "…" --json` |
-| Watch a value over time | `praxis_observe` | — |
-| Interactive session | — | `praxis repl <host:port>` |
-
-## Typical session
-
-1. `praxis_discover` → `192.168.1.5:9977` (Android, "MyGame")
-2. `praxis_workspace_snapshot` → 3 `Enemy` objects, a `GameManager`, `player` in vars
-3. hypothesis: enemies at hp≤0 aren't despawning
-4. `praxis_eval`: `using System.Linq` then
-   `UnityEngine.Object.FindObjectsOfType<Enemy>().Count(e => e.hp <= 0)` → `3`
-5. `praxis_observe "UnityEngine.Object.FindObjectsOfType<Enemy>().Length" interval_ms=250 duration_ms=3000`
-   → stays 3 (confirms they never despawn)
-6. report the finding; if asked to fix live, mutate or call the despawn path via `praxis_eval`
+**Quirks that waste turns:** no `await` (use `.Result` / `.GetAwaiter().GetResult()`); you
+can't declare types (that's HybridCLR's job); `var x = e;` returns nothing — write the bare
+expression; the session persists (`using`s, vars, `ans`); fully-qualify or add a `using`.
+Runs on the Unity main thread, frame-budgeted, iteration-capped.
