@@ -15,7 +15,7 @@ First feature-complete release: an embedded C# runtime for Unity — a self-buil
 - Execution Pipeline (Preprocess → Parse(AstCache) → Bind → Optimize → Execute → Format) + AliasStage (aliases / `$*` macros).
 - Six-part context model; IReflectionProvider + MemberCache + composite chain (HybridCLR seam).
 - Built-in commands vars/usings/help; completion provider (member + prefix); ValueTuple; Task interop (await not interpreted).
-- 290 NUnit tests including `SemanticCorrectnessTests` (real-C#-semantics regression suite) and challenge-response auth coverage, plus a Roslyn differential harness (`Tools/Praxis.DiffTest`, 343 cases across expressions, statements, control flow, and BCL; 0 unexpected divergences).
+- 306 NUnit tests including `SemanticCorrectnessTests` (real-C#-semantics regression suite), `UnsupportedConstructTests` (pins the "unsupported constructs fail loudly with a targeted diagnostic" contract), and challenge-response auth coverage, plus a Roslyn differential harness (`Tools/Praxis.DiffTest`, 343 cases across expressions, statements, control flow, and BCL; 0 unexpected divergences).
 - Differential-harness-driven correctness fixes:
   - Nullable `GetValueOrDefault` (value & null receivers) and lifted nullable operators (`(int?)null + 5` → null; relational → false).
   - Lambda return-type inference for indexed `Select((x,i)=>…)`, `SelectMany`, and two-source `Zip`.
