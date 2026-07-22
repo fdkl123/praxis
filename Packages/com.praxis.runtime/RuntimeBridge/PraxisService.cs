@@ -27,14 +27,14 @@ namespace Praxis.Unity
 
             if (!Debug.isDebugBuild && !Application.isEditor && !config.ForceEnable)
             {
-                Debug.LogWarning("[Praxis2] Refusing to start in a non-development build. Set PraxisServiceConfig.ForceEnable to override.");
+                Debug.LogWarning("[Praxis] Refusing to start in a non-development build. Set PraxisServiceConfig.ForceEnable to override.");
                 return null;
             }
 
             if (s_instance != null)
                 return s_instance;
 
-            var go = new GameObject("[Praxis2]");
+            var go = new GameObject("[Praxis]");
             Object.DontDestroyOnLoad(go);
             s_instance = go.AddComponent<PraxisServiceBehaviour>();
             s_instance.Configure(config);
@@ -55,7 +55,7 @@ namespace Praxis.Unity
         public static EvaluationResult Evaluate(string expression, EvaluationOptions options = null)
         {
             if (s_instance == null)
-                throw new InvalidOperationException("[Praxis2] service not started — call PraxisService.Start() first");
+                throw new InvalidOperationException("[Praxis] service not started — call PraxisService.Start() first");
             return s_instance.Runtime.Evaluate(expression, options);
         }
 

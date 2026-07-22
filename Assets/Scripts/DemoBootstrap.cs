@@ -5,7 +5,7 @@ using System.Net.Sockets;
 using UnityEngine;
 
 /// <summary>
-/// Sandbox bootstrap: starts the Praxis2 service (with the in-game console) and spawns
+/// Sandbox bootstrap: starts the Praxis service (with the in-game console) and spawns
 /// a few objects to poke at. Renders service status + device IPs on screen so smoke
 /// tests on devices need no adb/logcat.
 /// </summary>
@@ -47,16 +47,16 @@ public sealed class DemoBootstrap : MonoBehaviour
             // RuntimeInitializeOnLoadMethod auto-installer would never run).
             Praxis.Ui.PraxisConsole.Install();
             _status = service != null
-                ? $"Praxis2 {Praxis.PraxisRuntimeInfo.Version}  tcp:9977 udp:9978  [{LocalIps()}]"
-                : "Praxis2 REFUSED (non-development build?)";
+                ? $"Praxis {Praxis.PraxisRuntimeInfo.Version}  tcp:9977 (loopback — adb forward tcp:9977 tcp:9977)  [{LocalIps()}]"
+                : "Praxis REFUSED (non-development build?)";
         }
         catch (Exception ex)
         {
-            _status = "Praxis2 START FAILED";
+            _status = "Praxis START FAILED";
             _error = ex.ToString();
         }
 #else
-        _status = "Praxis2 stripped (PRAXIS_DISABLE)";
+        _status = "Praxis stripped (PRAXIS_DISABLE)";
 #endif
     }
 

@@ -52,21 +52,30 @@ namespace Praxis.Unity
             // late-loaded assemblies (HybridCLR hot update) stay visible
             AppDomain.CurrentDomain.AssemblyLoad += OnAssemblyLoad;
 
+            var bindAddress = config.AllowLanAccess ? System.Net.IPAddress.Any : config.BindAddress;
+            var lanExposed = !bindAddress.Equals(System.Net.IPAddress.Loopback);
+
             try
             {
-                _server = new EvalServer(config.BindAddress, config.Port,
+                _server = new EvalServer(bindAddress, config.Port,
                     request => Scheduler.Enqueue(request), BuildHello, config.Token);
                 _server.SetCompleteHandler(request => Scheduler.EnqueueComplete(request));
-                _server.OnConnectionError += ex => Debug.LogWarning($"[Praxis2] connection error: {ex.Message}");
+                _server.OnConnectionError += ex => Debug.LogWarning($"[Praxis] connection error: {ex.Message}");
                 _server.Start();
-                Debug.Log($"[Praxis2] eval server listening on {config.BindAddress}:{config.Port}");
+                var reach = lanExposed ? "LAN" : "loopback-only";
+                var auth = string.IsNullOrEmpty(config.Token) ? "no auth" : "token auth";
+                Debug.Log($"[Praxis] eval server listening on {bindAddress}:{config.Port} ({reach}, {auth})");
+                if (lanExposed && string.IsNullOrEmpty(config.Token))
+                    Debug.LogWarning("[Praxis] LAN-exposed with NO token — anyone on the network can run arbitrary C#. Set FevalServiceConfig.Token.");
             }
             catch (Exception ex)
             {
-                Debug.LogError($"[Praxis2] failed to start eval server on port {config.Port}: {ex.Message}");
+                Debug.LogError($"[Praxis] failed to start eval server on port {config.Port}: {ex.Message}");
             }
 
-            if (config.EnableDiscovery)
+            // Discovery only makes sense when reachable from other machines; a loopback-only
+            // service announcing itself to the LAN would be misleading.
+            if (config.EnableDiscovery && lanExposed)
             {
                 try
                 {
@@ -81,7 +90,7 @@ namespace Praxis.Unity
                 }
                 catch (Exception ex)
                 {
-                    Debug.LogWarning($"[Praxis2] discovery responder failed to start on UDP {config.DiscoveryPort}: {ex.Message}");
+                    Debug.LogWarning($"[Praxis] discovery responder failed to start on UDP {config.DiscoveryPort}: {ex.Message}");
                 }
             }
         }

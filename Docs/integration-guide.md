@@ -15,7 +15,8 @@ Praxis.Unity.PraxisService.Start(new Praxis.Unity.PraxisServiceConfig
 {
     InstallConsole = true,                        // install the in-game console
     // Port = 9977, DiscoveryPort = 9978,
-    // Token = "dev-secret",                      // optional auth
+    // Token = "dev-secret",                      // challenge-response auth (see §3)
+    // AllowLanAccess = true,                     // bind 0.0.0.0 instead of loopback (needs a Token)
     // InitialUsings = new[] { "System", "UnityEngine", "MyGame" },
 });
 // If you want the console, reference it explicitly (see pitfall #4)
@@ -28,9 +29,16 @@ Praxis.Ui.PraxisConsole.Install();
 
 Add the `PRAXIS_DISABLE` define to release builds (Player Settings → Scripting Define Symbols) to strip the entire package via defineConstraints.
 
-## 3. Security defaults
+## 3. Security {#security}
 
-`PraxisService.Start` **refuses to start** outside a development build / the Editor (logs a warning). One of three conditions must hold: Editor / Development Build / `config.ForceEnable = true`. Rationale: Praxis is effectively a "anyone on the LAN can run arbitrary C# in your process" backdoor with no TLS; a forgotten service in a release build is a root shell. `PRAXIS_DISABLE` + the security gate are two layers of protection.
+Praxis executes arbitrary C# in your process — an eval endpoint is effectively a remote shell. Four independent layers keep that contained:
+
+1. **Build gate.** `PraxisService.Start` **refuses to start** outside the Editor / a Development Build unless `config.ForceEnable = true` (logs a warning). A forgotten service in a release build would be a root shell.
+2. **`PRAXIS_DISABLE`.** Add this define to release builds to strip the entire package via `defineConstraints` — nothing to forget at runtime.
+3. **Loopback by default.** The server binds `127.0.0.1`, reachable only from the same device (use `adb forward tcp:9977 tcp:9977` to reach an Android device over USB). Discovery is not announced in this mode. To debug from another machine, set `AllowLanAccess = true` — this binds `0.0.0.0`; do it only together with a `Token`. A LAN bind with no token logs a loud warning.
+4. **Challenge-response token.** When `Token` is set, every message except `ping` is rejected until the client proves it: the server issues a per-connection random nonce, the client returns `HMAC-SHA256(token, nonce)`, and the token never travels the wire. Proofs are nonce-bound (no cross-connection replay) and compared in constant time; the server drops the connection after 3 failed attempts. See [protocol.md → Authentication](protocol.md#authentication).
+
+This is authentication, not encryption — there is no TLS. The token gates access on a trusted LAN; it is not a substitute for network isolation. For anything sensitive, keep the default loopback bind and tunnel over `adb forward` / SSH.
 
 ## 4. IL2CPP / Android deployment pitfalls (verified on-device)
 

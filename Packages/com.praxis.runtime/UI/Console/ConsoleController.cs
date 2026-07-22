@@ -29,7 +29,7 @@ namespace Praxis.Ui
             _view.OnHistoryPrev = () => SetInput(_history.Previous());
             _view.OnHistoryNext = () => SetInput(_history.Next());
 
-            _buffer.Append($"Praxis2 {PraxisRuntimeInfo.Version} — :help for commands", ConsoleLineKind.Info);
+            _buffer.Append($"Praxis {PraxisRuntimeInfo.Version} — :help for commands", ConsoleLineKind.Info);
         }
 
         private void OnEnable() => Application.logMessageReceived += OnLogMessage;
@@ -82,7 +82,7 @@ namespace Praxis.Ui
         {
             if (!PraxisService.IsRunning)
             {
-                _buffer.Append("Praxis2 service is not running — call PraxisService.Start() first", ConsoleLineKind.Error);
+                _buffer.Append("Praxis service is not running — call PraxisService.Start() first", ConsoleLineKind.Error);
                 return;
             }
 

@@ -90,9 +90,14 @@ namespace Praxis.Transport.Tcp
                 var stream = client.GetStream();
                 var writeLock = new SemaphoreSlim(1, 1);
 
-                await SendAsync(stream, writeLock, MessageSerializer.Serialize(_helloFactory())).ConfigureAwait(false);
+                // per-connection challenge: the token itself never travels the wire
+                var nonce = _token != null ? AuthCrypto.GenerateNonce() : null;
+                var hello = _helloFactory().Clone();
+                hello.Nonce = nonce;
+                await SendAsync(stream, writeLock, MessageSerializer.Serialize(hello)).ConfigureAwait(false);
 
                 var authenticated = _token == null;
+                var authFailures = 0;
 
                 while (!_shutdown.IsCancellationRequested)
                 {
@@ -105,13 +110,16 @@ namespace Praxis.Transport.Tcp
                     if (type == MessageTypes.Auth)
                     {
                         var auth = MessageSerializer.Deserialize<AuthMessage>(json);
-                        authenticated = _token != null && auth.Token == _token;
+                        var expected = AuthCrypto.ComputeProof(_token, nonce);
+                        authenticated = _token != null && AuthCrypto.FixedTimeEquals(auth.Proof, expected);
                         await SendAsync(stream, writeLock, MessageSerializer.Serialize(new AuthResultMessage
                         {
                             Id = auth.Id,
                             Ok = authenticated,
                             Message = authenticated ? null : "invalid token",
                         })).ConfigureAwait(false);
+                        if (!authenticated && ++authFailures >= 3)
+                            return; // lockout: drop the connection after repeated failures
                         continue;
                     }
 

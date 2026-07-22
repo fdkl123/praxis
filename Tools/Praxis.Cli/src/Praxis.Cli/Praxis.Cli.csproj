@@ -12,7 +12,7 @@
     <ToolCommandName>praxis</ToolCommandName>
     <PackageId>Praxis.Cli</PackageId>
     <Version>0.1.0</Version>
-    <Description>Praxis2 CLI: remote C# evaluation client and MCP server for the Unity embedded runtime.</Description>
+    <Description>Praxis CLI: remote C# evaluation client and MCP server for the Unity embedded runtime.</Description>
   </PropertyGroup>
 
   <ItemGroup>

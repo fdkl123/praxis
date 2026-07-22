@@ -15,15 +15,16 @@ First feature-complete release: an embedded C# runtime for Unity — a self-buil
 - Execution Pipeline (Preprocess → Parse(AstCache) → Bind → Optimize → Execute → Format) + AliasStage (aliases / `$*` macros).
 - Six-part context model; IReflectionProvider + MemberCache + composite chain (HybridCLR seam).
 - Built-in commands vars/usings/help; completion provider (member + prefix); ValueTuple; Task interop (await not interpreted).
-- 269 NUnit tests including `SemanticCorrectnessTests` (real-C#-semantics regression suite).
+- 278 NUnit tests including `SemanticCorrectnessTests` (real-C#-semantics regression suite) and challenge-response auth coverage, plus a Roslyn differential harness (`Tools/Praxis.DiffTest`).
 
 ### Transport (Praxis.Transport, pure .NET, shared with the CLI by source)
 - Wire protocol v2: 4-byte length framing + UTF-8 JSON.
 - TCP eval service + PraxisClient; UDP broadcast/multicast discovery + `--scan CIDR` fallback.
-- Token authentication; remote `complete` op; watch/observe streaming sample events.
+- Challenge-response authentication (HMAC-SHA256 over a per-connection nonce — the token never travels the wire; nonce-bound against replay; constant-time compare; 3-strike lockout); remote `complete` op; watch/observe streaming sample events.
 
 ### Unity integration (Praxis.UnityBridge)
 - `PraxisService` facade; main-thread EvalScheduler (dual frame budget, unified marshalling for eval/complete/watch).
+- **Loopback bind by default** (`AllowLanAccess` opt-in for LAN, which pairs with a token); discovery only announced when LAN-exposed.
 - Development-only security gate; `PRAXIS_DISABLE` full strip; Unity object formatter; HybridCLR AssemblyLoad hook.
 
 ### Surfaces

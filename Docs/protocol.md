@@ -23,10 +23,11 @@ On connect the server immediately pushes `hello`:
 
 ```json
 { "t":"hello", "v":1, "device":"Pixel 7", "app":"MyGame", "appVersion":"1.2.3",
-  "unity":"2022.3.62f2c1", "platform":"Android", "pid":12345, "token_required":false }
+  "unity":"2022.3.62f2c1", "platform":"Android", "pid":12345,
+  "token_required":true, "nonce":"9f3c…" }
 ```
 
-The client checks `v` (protocol version); a mismatch is an error asking the older side to update. If `token_required` is true, the client must send `auth` first.
+The client checks `v` (protocol version); a mismatch is an error asking the older side to update. If `token_required` is true, the server includes a fresh per-connection `nonce` and the client must send `auth` first (see [Authentication](#authentication)).
 
 ## Messages
 
@@ -36,7 +37,7 @@ Requests (client → server) carry `t` (type) and `id` (client-generated, echoed
 |---|---|---|
 | `eval` | `expr`, `options{timeoutMs, maxResultChars, scope}` | Evaluate a submission |
 | `ping` | — | Liveness probe (never gated by auth) |
-| `auth` | `token` | Authenticate (only when token_required) |
+| `auth` | `proof` | Authenticate: `proof = HMAC-SHA256(token, hello.nonce)` (only when token_required) |
 | `complete` | `text`, `limit` | Completion (caret at end of text) |
 | `watch` | `expr`, `intervalMs`, `durationMs` | Begin observing; server streams samples |
 | `unwatch` | — | End observation early |
@@ -65,7 +66,17 @@ When UDP is fully blocked, the CLI offers an explicit TCP-connect sweep: `praxis
 
 ## Authentication
 
-When `PraxisServiceConfig.Token` is set, every message except `ping` is rejected with `AuthRequired` until `auth` succeeds. Plaintext transport; LAN-only; no TLS.
+When `PraxisServiceConfig.Token` is set, every message except `ping` is rejected with `AuthRequired` until `auth` succeeds.
+
+Auth is **challenge-response** — the token never travels the wire:
+
+1. On connect the server generates a random 128-bit `nonce` and includes it in `hello`.
+2. The client computes `proof = HMAC-SHA256(key = token, message = nonce)` (lowercase hex) and sends `auth{proof}`.
+3. The server recomputes the expected proof from its own token and the nonce it issued, and compares in constant time. On success it replies `authResult{ok:true}`; otherwise `authResult{ok:false}`.
+
+A passive sniffer sees only the nonce and the proof, neither of which discloses the token; because the nonce is per-connection, a captured proof cannot be replayed against a different connection. After **3** failed attempts the server drops the connection (lockout).
+
+This is authentication, not confidentiality — the channel is still plaintext with no TLS. It is a guard against casual access on a shared LAN, not a substitute for network isolation. Prefer the default loopback bind (see [integration guide](integration-guide.md#security)); only expose to the LAN with a token set.
 
 ## Observation (watch)
 

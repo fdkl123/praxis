@@ -22,7 +22,7 @@ namespace Praxis.Ui
         {
             if (s_root != null)
                 return;
-            s_root = new GameObject("[Praxis2Console]");
+            s_root = new GameObject("[PraxisConsole]");
             Object.DontDestroyOnLoad(s_root);
             s_root.AddComponent<TouchActivator>();
 

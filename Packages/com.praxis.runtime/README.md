@@ -1,4 +1,4 @@
-# com.praxis.runtime — Praxis2
+# com.praxis.runtime — Praxis
 
 嵌入 Unity 运行时的 C# 执行环境。自研表达式/语句解释器（无 Roslyn/codegen，IL2CPP/HybridCLR 兼容），四个入口：游戏内控制台、TCP 远程 + CLI、Editor 窗口、MCP server（AI agent）。
 

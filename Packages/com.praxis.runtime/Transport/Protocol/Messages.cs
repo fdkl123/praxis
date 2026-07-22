@@ -44,6 +44,10 @@ namespace Praxis.Transport.Protocol
         [JsonProperty("platform")] public string Platform;
         [JsonProperty("pid")] public int Pid;
         [JsonProperty("token_required")] public bool TokenRequired;
+        /// <summary>Per-connection challenge nonce; present only when a token is required.</summary>
+        [JsonProperty("nonce")] public string Nonce;
+
+        public HelloMessage Clone() => (HelloMessage)MemberwiseClone();
     }
 
     public sealed class EvalOptions
@@ -97,7 +101,8 @@ namespace Praxis.Transport.Protocol
     {
         [JsonProperty("t")] public string T = MessageTypes.Auth;
         [JsonProperty("id")] public string Id;
-        [JsonProperty("token")] public string Token;
+        /// <summary>HMAC-SHA256(token, hello.nonce) as hex — the token itself is never sent.</summary>
+        [JsonProperty("proof")] public string Proof;
     }
 
     public sealed class AuthResultMessage

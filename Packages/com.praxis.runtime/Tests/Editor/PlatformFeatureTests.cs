@@ -45,7 +45,7 @@ namespace Praxis.Tests
         [Test]
         public void Help_AutoInvokesOnBareReference()
         {
-            StringAssert.Contains("Praxis2", (string)Eval("help"));
+            StringAssert.Contains("Praxis", (string)Eval("help"));
         }
 
         [Test]

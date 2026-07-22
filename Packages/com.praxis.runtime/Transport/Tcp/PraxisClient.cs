@@ -66,12 +66,16 @@ namespace Praxis.Transport.Tcp
             }
         }
 
-        /// <summary>Sends the auth token and awaits the server's verdict.</summary>
+        /// <summary>
+        /// Proves knowledge of the token via HMAC over the server's per-connection nonce —
+        /// the token itself is never transmitted.
+        /// </summary>
         public async Task<bool> AuthenticateAsync(string token, int timeoutMs = 5000)
         {
             var id = "a" + Interlocked.Increment(ref _nextId);
+            var proof = AuthCrypto.ComputeProof(token, ServerHello?.Nonce);
             var result = await SendAndWaitAsync(id,
-                MessageSerializer.Serialize(new AuthMessage { Id = id, Token = token }), timeoutMs).ConfigureAwait(false);
+                MessageSerializer.Serialize(new AuthMessage { Id = id, Proof = proof }), timeoutMs).ConfigureAwait(false);
             return result.Ok;
         }
 

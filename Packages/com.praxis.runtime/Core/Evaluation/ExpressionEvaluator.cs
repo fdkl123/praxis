@@ -339,7 +339,7 @@ namespace Praxis.Evaluation
                     return EvalValue.Of(string.Join("\n", _context.Session.Imports.Usings));
                 case "help":
                     return EvalValue.Of(
-                        "Praxis2 " + PraxisRuntimeInfo.Version + " — C# expressions & statements against live state\n" +
+                        "Praxis " + PraxisRuntimeInfo.Version + " — C# expressions & statements against live state\n" +
                         "  var x = …; x.Member; obj.Method(…); if/for/foreach/while; LINQ with lambdas\n" +
                         "  vars / usings   session introspection      ans   last result\n" +
                         "  `expr           verbose dump               using Some.Namespace");

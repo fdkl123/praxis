@@ -295,5 +295,131 @@ namespace Praxis.Tests
             Assert.IsFalse(result.Ok);
             Assert.AreEqual(ErrorKinds.AuthRequired, result.Error.Kind);
         }
+
+        // ---------------------------------------------------------------- challenge-response
+
+        [Test]
+        public void Auth_HelloCarriesNonce_WhenTokenRequired()
+        {
+            using var server = new ServerScope(r => Task.FromResult(EchoOk(r)), token: "secret");
+            using var tcp = new System.Net.Sockets.TcpClient();
+            tcp.Connect("127.0.0.1", server.Port);
+            var hello = MessageSerializer.Deserialize<HelloMessage>(
+                FrameCodec.ReadAsync(tcp.GetStream()).GetAwaiter().GetResult());
+            Assert.IsTrue(hello.TokenRequired);
+            Assert.IsFalse(string.IsNullOrEmpty(hello.Nonce), "challenge nonce must be present");
+        }
+
+        [Test]
+        public void Auth_TokenNeverTravelsWire()
+        {
+            const string token = "super-secret-token";
+            using var server = new ServerScope(r => Task.FromResult(EchoOk(r)), token: token);
+            using var tcp = new System.Net.Sockets.TcpClient();
+            tcp.Connect("127.0.0.1", server.Port);
+            var stream = tcp.GetStream();
+            var hello = MessageSerializer.Deserialize<HelloMessage>(
+                FrameCodec.ReadAsync(stream).GetAwaiter().GetResult());
+
+            var proof = AuthCrypto.ComputeProof(token, hello.Nonce);
+            var authJson = MessageSerializer.Serialize(new AuthMessage { Id = "a", Proof = proof });
+            Assert.IsFalse(authJson.Contains(token), "the auth message must not contain the raw token");
+
+            FrameCodec.WriteAsync(stream, authJson).GetAwaiter().GetResult();
+            var authResult = MessageSerializer.Deserialize<AuthResultMessage>(
+                FrameCodec.ReadAsync(stream).GetAwaiter().GetResult());
+            Assert.IsTrue(authResult.Ok);
+        }
+
+        [Test]
+        public void Auth_ProofIsNonceBound_NoReplayAcrossConnections()
+        {
+            const string token = "secret";
+            using var server = new ServerScope(r => Task.FromResult(EchoOk(r)), token: token);
+
+            string StealProof()
+            {
+                using var tcp = new System.Net.Sockets.TcpClient();
+                tcp.Connect("127.0.0.1", server.Port);
+                var hello = MessageSerializer.Deserialize<HelloMessage>(
+                    FrameCodec.ReadAsync(tcp.GetStream()).GetAwaiter().GetResult());
+                return AuthCrypto.ComputeProof(token, hello.Nonce);
+            }
+
+            // a proof captured from one connection must not authenticate a fresh one
+            var stolen = StealProof();
+            using var tcp2 = new System.Net.Sockets.TcpClient();
+            tcp2.Connect("127.0.0.1", server.Port);
+            var stream = tcp2.GetStream();
+            var hello2 = MessageSerializer.Deserialize<HelloMessage>(
+                FrameCodec.ReadAsync(stream).GetAwaiter().GetResult());
+            Assert.AreNotEqual(stolen, AuthCrypto.ComputeProof(token, hello2.Nonce),
+                "each connection issues a distinct nonce, so proofs differ");
+
+            FrameCodec.WriteAsync(stream, MessageSerializer.Serialize(
+                new AuthMessage { Id = "a", Proof = stolen })).GetAwaiter().GetResult();
+            var replayResult = MessageSerializer.Deserialize<AuthResultMessage>(
+                FrameCodec.ReadAsync(stream).GetAwaiter().GetResult());
+            Assert.IsFalse(replayResult.Ok, "a stolen proof bound to another nonce must be rejected");
+        }
+
+        [Test]
+        public void Auth_ThreeFailures_DropsConnection()
+        {
+            using var server = new ServerScope(r => Task.FromResult(EchoOk(r)), token: "secret");
+            using var tcp = new System.Net.Sockets.TcpClient();
+            tcp.Connect("127.0.0.1", server.Port);
+            var stream = tcp.GetStream();
+            FrameCodec.ReadAsync(stream).GetAwaiter().GetResult(); // hello
+
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                FrameCodec.WriteAsync(stream, MessageSerializer.Serialize(
+                    new AuthMessage { Id = attempt.ToString(), Proof = "deadbeef" })).GetAwaiter().GetResult();
+                var reply = MessageSerializer.Deserialize<AuthResultMessage>(
+                    FrameCodec.ReadAsync(stream).GetAwaiter().GetResult());
+                Assert.IsFalse(reply.Ok);
+            }
+
+            // after the third failure the server drops the socket → next read hits clean EOF
+            Assert.IsNull(FrameCodec.ReadAsync(stream).GetAwaiter().GetResult(),
+                "connection must be closed after the lockout threshold");
+        }
+
+        // ---------------------------------------------------------------- AuthCrypto primitives
+
+        [Test]
+        public void AuthCrypto_NonceIsUniqueAndHex()
+        {
+            var a = AuthCrypto.GenerateNonce();
+            var b = AuthCrypto.GenerateNonce();
+            Assert.AreNotEqual(a, b, "nonces must not repeat");
+            Assert.AreEqual(32, a.Length, "128-bit nonce = 32 hex chars");
+            StringAssert.IsMatch("^[0-9a-f]+$", a);
+        }
+
+        [Test]
+        public void AuthCrypto_ProofIsDeterministic_AndTokenSensitive()
+        {
+            Assert.AreEqual(
+                AuthCrypto.ComputeProof("t", "nonce"),
+                AuthCrypto.ComputeProof("t", "nonce"));
+            Assert.AreNotEqual(
+                AuthCrypto.ComputeProof("t1", "nonce"),
+                AuthCrypto.ComputeProof("t2", "nonce"));
+            Assert.AreNotEqual(
+                AuthCrypto.ComputeProof("t", "nonce1"),
+                AuthCrypto.ComputeProof("t", "nonce2"));
+        }
+
+        [Test]
+        public void AuthCrypto_FixedTimeEquals()
+        {
+            Assert.IsTrue(AuthCrypto.FixedTimeEquals("abc", "abc"));
+            Assert.IsFalse(AuthCrypto.FixedTimeEquals("abc", "abd"));
+            Assert.IsFalse(AuthCrypto.FixedTimeEquals("abc", "abcd"));
+            Assert.IsFalse(AuthCrypto.FixedTimeEquals(null, "abc"));
+            Assert.IsFalse(AuthCrypto.FixedTimeEquals("abc", null));
+        }
     }
 }

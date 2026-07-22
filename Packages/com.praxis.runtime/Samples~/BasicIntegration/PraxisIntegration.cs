@@ -1,7 +1,7 @@
 using UnityEngine;
 
 /// <summary>
-/// Minimal Praxis2 integration: copy this into any project that has com.praxis.runtime.
+/// Minimal Praxis integration: copy this into any project that has com.praxis.runtime.
 /// Development builds and the Editor get a TCP eval service (port 9977), LAN discovery,
 /// and the in-game console (backquote key / three-finger hold). Release builds with the
 /// PRAXIS_DISABLE define strip everything.

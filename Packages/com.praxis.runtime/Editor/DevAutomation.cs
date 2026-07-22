@@ -99,7 +99,7 @@ namespace Praxis.Editor
                 });
 
                 var summary = report.summary;
-                Console.WriteLine($"[Praxis2Build] result={summary.result} size={summary.totalSize} errors={summary.totalErrors} output={outputPath}");
+                Console.WriteLine($"[PraxisBuild] result={summary.result} size={summary.totalSize} errors={summary.totalErrors} output={outputPath}");
                 if (summary.result != BuildResult.Succeeded)
                     EditorApplication.Exit(1);
             }

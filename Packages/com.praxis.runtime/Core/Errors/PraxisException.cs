@@ -4,7 +4,7 @@ using Praxis.Text;
 
 namespace Praxis.Errors
 {
-    /// <summary>Base class for all Praxis2 errors. Always carries a positioned diagnostic.</summary>
+    /// <summary>Base class for all Praxis errors. Always carries a positioned diagnostic.</summary>
     public abstract class PraxisException : Exception
     {
         public Diagnostic Diagnostic { get; }

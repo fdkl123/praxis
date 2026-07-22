@@ -97,7 +97,7 @@ namespace Praxis.Editor
             inputRow.Add(runButton);
             root.Add(inputRow);
 
-            AppendLine("Praxis2 " + PraxisRuntimeInfo.Version + " — Enter runs, Shift+Enter for a new line, ↑/↓ history", LineKind.Info);
+            AppendLine("Praxis " + PraxisRuntimeInfo.Version + " — Enter runs, Shift+Enter for a new line, ↑/↓ history", LineKind.Info);
         }
 
         private void OnInputKeyDown(KeyDownEvent evt)
