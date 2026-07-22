@@ -76,5 +76,46 @@ namespace Praxis.Tests
             Assert.AreEqual(30, Eval(
                 "var d = new Dictionary<string, int> { { \"a\", 10 }, { \"b\", 20 } }; d[\"a\"] + d[\"b\"]"));
         }
+
+        // ---- selector Sum/Max bind to the type the selector actually returns (int, not decimal)
+        [Test]
+        public void SelectorAggregate_UsesLambdaReturnType()
+        {
+            Assert.AreEqual(30, Eval("new[] { 1, 2, 3, 4 }.Sum(x => x * x)"));
+            Assert.AreEqual(6, Eval("new[] { 1, 2, 3 }.Max(x => x * 2)"));
+            Assert.IsInstanceOf<int>(Eval("new[] { 1, 2, 3, 4 }.Sum(x => x * x)"));
+        }
+
+        // ---- Zip's two-source selector Func<TFirst,TSecond,TResult> infers TResult
+        [Test]
+        public void Zip_InfersResultType()
+        {
+            Assert.AreEqual(66, Eval(
+                "new[] { 1, 2, 3 }.Zip(new[] { 10, 20, 30 }, (a, b) => a + b).Sum()"));
+        }
+
+        // ---- lifted nullable operators: null propagates (arithmetic), relational is false
+        [Test]
+        public void NullableLiftedOperators()
+        {
+            Assert.AreEqual(null, Eval("(int?)null + 5"));
+            Assert.AreEqual(8, Eval("(int?)5 + (int?)3"));
+            Assert.AreEqual(false, Eval("(int?)null < 5"));
+        }
+
+        // ---- string literals are interned, matching C#
+        [Test]
+        public void StringLiteralsAreInterned()
+        {
+            Assert.AreEqual(true, Eval("object.ReferenceEquals(\"a\", \"a\")"));
+        }
+
+        // ---- params-array expansion
+        [Test]
+        public void ParamsExpansion()
+        {
+            Assert.AreEqual("1234", Eval("string.Format(\"{0}{1}{2}{3}\", 1, 2, 3, 4)"));
+            Assert.AreEqual("abcd", Eval("string.Concat(\"a\", \"b\", \"c\", \"d\")"));
+        }
     }
 }

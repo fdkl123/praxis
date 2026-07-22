@@ -15,8 +15,13 @@ First feature-complete release: an embedded C# runtime for Unity — a self-buil
 - Execution Pipeline (Preprocess → Parse(AstCache) → Bind → Optimize → Execute → Format) + AliasStage (aliases / `$*` macros).
 - Six-part context model; IReflectionProvider + MemberCache + composite chain (HybridCLR seam).
 - Built-in commands vars/usings/help; completion provider (member + prefix); ValueTuple; Task interop (await not interpreted).
-- 285 NUnit tests including `SemanticCorrectnessTests` (real-C#-semantics regression suite) and challenge-response auth coverage, plus a Roslyn differential harness (`Tools/Praxis.DiffTest`, 283 cases across expressions, statements, control flow, and BCL).
-- Differential-harness-driven correctness fixes: nullable `GetValueOrDefault` (value & null receivers), indexed `Select((x,i)=>…)` and `SelectMany` element-type inference, C# "better function member" overload tie-break (`int→long` beats `int→double`), and dictionary/multi-arg collection initializers `{ { k, v } }`.
+- 290 NUnit tests including `SemanticCorrectnessTests` (real-C#-semantics regression suite) and challenge-response auth coverage, plus a Roslyn differential harness (`Tools/Praxis.DiffTest`, 343 cases across expressions, statements, control flow, and BCL; 0 unexpected divergences).
+- Differential-harness-driven correctness fixes:
+  - Nullable `GetValueOrDefault` (value & null receivers) and lifted nullable operators (`(int?)null + 5` → null; relational → false).
+  - Lambda return-type inference for indexed `Select((x,i)=>…)`, `SelectMany`, and two-source `Zip`.
+  - Overload resolution: C# "better function member" tie-break (`int→long` beats `int→double`); selector aggregates (`Sum`/`Max`/`Min`) bind to the type the selector actually returns; **params-array expansion** (`string.Format`/`Concat`/`Join` with N args).
+  - Dictionary/multi-arg collection initializers `{ { k, v } }`; string-literal interning (`ReferenceEquals("a","a")` is true).
+  - Interpolation formats with `InvariantCulture` for reproducible output across device locales (documented divergence from C#'s CurrentCulture).
 
 ### Transport (Praxis.Transport, pure .NET, shared with the CLI by source)
 - Wire protocol v2: 4-byte length framing + UTF-8 JSON.

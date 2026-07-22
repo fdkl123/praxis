@@ -207,5 +207,63 @@ public static class Cases
         "new[] { 3, 1, 2 }.OrderBy(x => x).ToArray()[0]",
         "Enumerable.Range(1, 5).Reverse().First()",
         "new[] { 1, 1, 2, 3, 3, 3 }.GroupBy(x => x).Select(g => g.Count()).Max()",
+
+        // ================= next batch: params, formatting, enums, nullable, null-conditional ====
+
+        // ---- params-array expansion
+        "string.Concat(\"a\", \"b\", \"c\", \"d\")",
+        "string.Format(\"{0}{1}{2}{3}\", 1, 2, 3, 4)",
+        "System.Math.Max(System.Math.Max(1, 2), 3)",
+        "string.Join(\", \", 1, 2, 3, 4)",
+        "new[] { 1, 2, 3 }.Concat(new[] { 4, 5 }).Count()",
+
+        // ---- string formatting / alignment in interpolation
+        "$\"{42:X}\"", "$\"{42:X4}\"", "$\"{255:x}\"", "$\"{3.14159:F2}\"",
+        "$\"{42,5}\"", "$\"{42,-5}|\"", "$\"{1234567:N0}\"", "$\"{0.5:P0}\"",
+        "42.ToString(\"X\")", "255.ToString(\"D5\")", "(3.14159).ToString(\"F3\")",
+
+        // ---- enums: flags, HasFlag, Parse, comparison
+        "System.DayOfWeek.Monday < System.DayOfWeek.Friday",
+        "(System.AttributeTargets.Class | System.AttributeTargets.Method).HasFlag(System.AttributeTargets.Class)",
+        "(int)(System.AttributeTargets.Class | System.AttributeTargets.Method)",
+        "System.Enum.Parse(typeof(System.DayOfWeek), \"Tuesday\").ToString()",
+        "System.DayOfWeek.Wednesday.ToString()", "(System.DayOfWeek)3",
+
+        // ---- nullable arithmetic & lifted operators
+        "(int?)5 + (int?)3", "(int?)null + 5", "(int?)5 * 2", "(int?)5 > 3",
+        "(int?)null == null", "(int?)5 == 5", "(int?)5 ?? 0",
+        "(int?)null ?? (int?)7", "(double?)1.5 + 2.5",
+
+        // ---- null-conditional chains
+        "((string)null)?.Length ?? -1", "\"abc\"?.Length",
+        "((int[])null)?.Length ?? -1", "new[] { 1, 2 }?.Length",
+        "((string)null)?.ToUpper()?.Length ?? -9",
+
+        // ---- nested generics
+        "new Dictionary<string, List<int>> { { \"a\", new List<int> { 1, 2 } } }[\"a\"].Count",
+        "new List<List<int>> { new List<int> { 1 }, new List<int> { 2, 3 } }.Sum(l => l.Count)",
+        "new Dictionary<int, string> { { 1, \"one\" }, { 2, \"two\" } }[2]",
+
+        // ---- deeper LINQ (selectors on aggregates, ordering, lookups, Zip)
+        "new[] { 1, 2, 3, 4 }.Sum(x => x * x)", "new[] { 1, 2, 3 }.Max(x => x * 2)",
+        "new[] { 1.0, 2.0, 3.0 }.Average()",
+        "new[] { \"bb\", \"a\", \"ccc\" }.OrderBy(s => s.Length).ThenBy(s => s).First()",
+        "new[] { 3, 1, 2, 1 }.OrderBy(x => x).ThenByDescending(x => x).Last()",
+        "new[] { 1, 2, 3 }.Zip(new[] { 10, 20, 30 }, (a, b) => a + b).Sum()",
+        "new[] { 1, 2, 3 }.Count(x => x > 1)",
+        "Enumerable.Range(1, 5).Aggregate(1, (a, b) => a * b)",
+        "new[] { 1, 2, 3, 4 }.ToLookup(x => x % 2)[0].Count()",
+        "new[] { 1, 2, 3 }.DefaultIfEmpty(99).First()",
+        "new int[0].DefaultIfEmpty(99).First()",
+        "new[] { 5, 3, 9, 1 }.OrderByDescending(x => x).Take(2).Sum()",
+
+        // ---- comparisons / identity on references
+        "\"abc\" == \"abc\"", "object.ReferenceEquals(\"a\", \"a\")",
+        "object.Equals(1, 1)", "\"abc\".CompareTo(\"abd\") < 0",
+        "string.Compare(\"a\", \"b\") < 0", "\"A\".Equals(\"a\", System.StringComparison.OrdinalIgnoreCase)",
+
+        // ---- array utilities
+        "System.Array.IndexOf(new[] { 10, 20, 30 }, 20)",
+        "new[] { 3, 1, 2 }.Length", "System.Array.Empty<int>().Length",
     };
 }

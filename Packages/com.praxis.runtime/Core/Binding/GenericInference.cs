@@ -88,27 +88,31 @@ namespace Praxis.Binding
                 var inputCount = delegateArgs.Length - 1;
                 if (inputCount != lambda.ParameterCount || inputCount < 1) continue;
 
-                // arg 0 is the source element; resolve its type from what we've mapped so far
-                var inputParam = delegateArgs[0];
-                var inputType = inputParam.IsGenericParameter
-                    ? (map.TryGetValue(inputParam, out var mapped) ? mapped : null)
-                    : inputParam;
-                if (inputType == null) continue;
-
-                // remaining delegate inputs must be concrete (e.g. the int index) so we can
-                // supply defaults; a second open type parameter can't be sampled.
+                // Build a sample argument for each selector input. A generic-parameter input
+                // (Select's TSource, Zip's TFirst/TSecond) is sampled from a source sequence of
+                // its mapped element type; a concrete input (Select's int index) gets a default.
                 var sampleArgs = new object[inputCount];
                 var sampleable = true;
-                for (var k = 1; k < inputCount; k++)
+                for (var k = 0; k < inputCount; k++)
                 {
-                    var extra = delegateArgs[k];
-                    if (extra.IsGenericParameter) { sampleable = false; break; }
-                    sampleArgs[k] = extra.IsValueType ? Activator.CreateInstance(extra) : null;
+                    var inp = delegateArgs[k];
+                    if (inp.IsGenericParameter)
+                    {
+                        var mappedType = map.TryGetValue(inp, out var m) ? m : null;
+                        if (mappedType == null || !TryFirstElement(arguments, mappedType, out var s))
+                        {
+                            sampleable = false;
+                            break;
+                        }
+                        sampleArgs[k] = s;
+                    }
+                    else
+                    {
+                        sampleArgs[k] = inp.IsValueType ? Activator.CreateInstance(inp) : null;
+                    }
                 }
                 if (!sampleable) continue;
 
-                if (!TryFirstElement(arguments, inputType, out var sample)) continue;
-                sampleArgs[0] = sample;
                 try
                 {
                     var result = lambda.Body(sampleArgs);

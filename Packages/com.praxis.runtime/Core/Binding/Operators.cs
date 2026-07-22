@@ -85,6 +85,13 @@ namespace Praxis.Binding
 
         public static EvalValue Binary(BinaryOperator op, EvalValue left, EvalValue right, TextSpan span)
         {
+            // Lifted Nullable<T> operators: when an operand is null in a numeric-nullable context,
+            // arithmetic/bitwise/shift yield null and relational yields false — matching C#.
+            // (String concat, ==/!=, and ??/&&/|| are handled by their own paths.)
+            if ((left.IsNull || right.IsNull) && IsNumericNullableLift(op, left, right)
+                && TryLiftedNull(op, left, right, out var lifted))
+                return lifted;
+
             switch (op)
             {
                 case BinaryOperator.Add:
@@ -127,6 +134,73 @@ namespace Praxis.Binding
                         $"operator '{Symbol(op)}' must be handled by the evaluator", span);
             }
         }
+
+        // ---------------------------------------------------------------- nullable lifting
+
+        /// <summary>Numeric operand for lifting: a numeric value, or a (possibly null) nullable-numeric.</summary>
+        private static bool NumericNullableOperand(EvalValue v)
+        {
+            if (!v.IsNull)
+                return IsNumericLike(v.EffectiveType);
+            var underlying = v.StaticType != null ? Nullable.GetUnderlyingType(v.StaticType) : null;
+            return underlying != null && IsNumericLike(underlying);
+        }
+
+        /// <summary>
+        /// True when <paramref name="op"/> lifts over nullable numerics and both operands are
+        /// numeric-nullable (so an untyped `null + 5` still falls through to the normal error).
+        /// </summary>
+        private static bool IsNumericNullableLift(BinaryOperator op, EvalValue left, EvalValue right)
+        {
+            switch (op)
+            {
+                case BinaryOperator.Add:
+                    // string concat takes priority over numeric lifting
+                    if (left.Value is string || right.Value is string ||
+                        (left.EffectiveType == typeof(string) && right.IsNull) ||
+                        (right.EffectiveType == typeof(string) && left.IsNull))
+                        return false;
+                    break;
+                case BinaryOperator.Subtract:
+                case BinaryOperator.Multiply:
+                case BinaryOperator.Divide:
+                case BinaryOperator.Modulo:
+                case BinaryOperator.BitwiseAnd:
+                case BinaryOperator.BitwiseOr:
+                case BinaryOperator.BitwiseXor:
+                case BinaryOperator.LeftShift:
+                case BinaryOperator.RightShift:
+                case BinaryOperator.LessThan:
+                case BinaryOperator.GreaterThan:
+                case BinaryOperator.LessThanOrEqual:
+                case BinaryOperator.GreaterThanOrEqual:
+                    break;
+                default:
+                    return false; // ==/!=, ??, &&, || handled elsewhere
+            }
+            return NumericNullableOperand(left) && NumericNullableOperand(right);
+        }
+
+        private static bool TryLiftedNull(BinaryOperator op, EvalValue left, EvalValue right, out EvalValue result)
+        {
+            // relational against null is always false (C#: (int?)null < 5 is false)
+            if (op == BinaryOperator.LessThan || op == BinaryOperator.GreaterThan ||
+                op == BinaryOperator.LessThanOrEqual || op == BinaryOperator.GreaterThanOrEqual)
+            {
+                result = EvalValue.Of(false);
+                return true;
+            }
+
+            var lu = UnderlyingNumeric(left);
+            var ru = UnderlyingNumeric(right);
+            var promoted = lu != null && ru != null ? NumericConversions.Promote(lu, ru) : null;
+            result = EvalValue.Null(promoted != null ? typeof(Nullable<>).MakeGenericType(promoted) : typeof(object));
+            return true;
+        }
+
+        private static Type UnderlyingNumeric(EvalValue v) =>
+            v.IsNull ? (v.StaticType != null ? Nullable.GetUnderlyingType(v.StaticType) : null)
+                     : v.EffectiveType;
 
         // ---------------------------------------------------------------- equality
 

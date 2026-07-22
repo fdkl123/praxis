@@ -32,6 +32,10 @@ public static class Program
         // Type-only differences (values are numerically equal): the int-constant-fits-in-uint
         // promotion rule, and static-vs-dynamic typing of a conditional's common type.
         "1u + 1", "true ? 1 : 2.0",
+        // Praxis formats interpolation with InvariantCulture for reproducible output across device
+        // locales (a debug tool shouldn't render differently on a zh-CN vs en-US phone); C#'s $"…"
+        // uses CurrentCulture, so culture-sensitive specifiers like P/N can differ ("50 %" vs "50%").
+        "$\"{0.5:P0}\"",
     };
 
     public static async Task<int> Main()

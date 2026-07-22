@@ -94,10 +94,15 @@ namespace Praxis.Binding
                     tied = mostDerived;
 
                 // tie-break 2: candidates that differ only at parameters receiving interpreted
-                // lambdas (Sum's ten selector overloads) — the adapter coerces the body's
-                // return value, so any of them works; pick deterministically
+                // lambdas (Sum's ten selector overloads). The adapter can coerce the body to any
+                // of them, so first prefer the overload whose delegate return type matches the
+                // lambda's actual result (xs.Sum(x => x * x) must pick Func<int,int>→int, not
+                // Func<int,decimal>); otherwise pick deterministically.
                 if (TiedOnlyAtLambdaParameters(tied, arguments))
-                    return tied.OrderBy(m => Signature(m.Method), StringComparer.Ordinal).First();
+                {
+                    var byReturn = PreferByLambdaReturnType(tied, arguments);
+                    return byReturn ?? tied.OrderBy(m => Signature(m.Method), StringComparer.Ordinal).First();
+                }
 
                 // tie-break 3: C# "better function member" — when the coarse score ties (e.g.
                 // both FromMinutes(long) and FromMinutes(double) are numeric matches for an int),
@@ -115,6 +120,78 @@ namespace Praxis.Binding
         }
 
         private static bool SameMethod(MethodBase a, MethodBase b) => a == b;
+
+        /// <summary>
+        /// Among candidates tied only at lambda parameters, prefer the one whose delegate return
+        /// type equals the lambda body's actual runtime type (sampled against a source element).
+        /// This is what makes selector overloads like Sum/Max/Min bind to the numeric type the
+        /// selector really produces. Returns null when it can't sample or find a unique match.
+        /// </summary>
+        private Match<T> PreferByLambdaReturnType<T>(List<Match<T>> tied, IReadOnlyList<EvalValue> arguments)
+            where T : MethodBase
+        {
+            // locate a single-parameter lambda argument and its slot
+            var lambdaIndex = -1;
+            Invocation.LambdaValue lambda = null;
+            for (var i = 0; i < arguments.Count; i++)
+            {
+                if (arguments[i].Value is Invocation.LambdaValue lv)
+                {
+                    if (lambdaIndex >= 0) return null; // more than one lambda — don't guess
+                    lambdaIndex = i;
+                    lambda = lv;
+                }
+            }
+            if (lambda == null || lambda.ParameterCount != 1) return null;
+
+            // sample the selector against the first element of a source sequence argument
+            if (!TryFirstSequenceElement(arguments, lambdaIndex, out var sample)) return null;
+            Type resultType;
+            try
+            {
+                var result = lambda.Body(new[] { sample });
+                if (result == null) return null;
+                resultType = result.GetType();
+            }
+            catch
+            {
+                return null;
+            }
+
+            var matches = new List<Match<T>>();
+            foreach (var candidate in tied)
+            {
+                var parameters = candidate.Method.GetParameters();
+                if (lambdaIndex >= parameters.Length) return null;
+                var pType = parameters[lambdaIndex].ParameterType;
+                if (!typeof(Delegate).IsAssignableFrom(pType) && !pType.IsGenericType) continue;
+                var invoke = pType.GetMethod("Invoke");
+                if (invoke == null || invoke.ReturnType != resultType) continue;
+                matches.Add(candidate);
+            }
+            // several overloads may share the winning return type (e.g. Max's specific and fully
+            // generic forms both yield int) — they produce the same-typed result, so any is
+            // correct; pick deterministically. No match → let the caller fall back.
+            return matches.Count == 0 ? null
+                : matches.OrderBy(m => Signature(m.Method), StringComparer.Ordinal).First();
+        }
+
+        /// <summary>First element of any sequence argument other than the lambda itself.</summary>
+        private static bool TryFirstSequenceElement(IReadOnlyList<EvalValue> arguments, int skipIndex, out object first)
+        {
+            first = null;
+            for (var i = 0; i < arguments.Count; i++)
+            {
+                if (i == skipIndex || arguments[i].IsNull) continue;
+                if (arguments[i].Value is string || !(arguments[i].Value is System.Collections.IEnumerable seq)) continue;
+                foreach (var item in seq)
+                {
+                    first = item;
+                    return item != null;
+                }
+            }
+            return false;
+        }
 
         /// <summary>
         /// C# "better function member" tie-break (§ Better conversion from expression). Returns the
@@ -214,6 +291,69 @@ namespace Praxis.Binding
         private IReadOnlyList<string> _argumentNames;
 
         private Match<T> TryMatch<T>(T candidate, ParameterInfo[] parameters, IReadOnlyList<EvalValue> arguments)
+            where T : MethodBase
+        {
+            // Prefer the normal (unexpanded) form; if it doesn't apply and the method ends in a
+            // params array, try the expanded form (packing trailing args into that array).
+            var normal = TryMatchNormal(candidate, parameters, arguments);
+            if (normal != null)
+                return normal;
+            return HasParamArray(parameters) ? TryMatchExpanded(candidate, parameters, arguments) : null;
+        }
+
+        private static bool HasParamArray(ParameterInfo[] parameters) =>
+            parameters.Length > 0 && parameters[parameters.Length - 1].IsDefined(typeof(ParamArrayAttribute), false);
+
+        /// <summary>
+        /// Expanded params form: the fixed leading parameters bind one arg each, and every
+        /// remaining positional arg is coerced into the trailing params array. Carries a penalty
+        /// so the normal form and non-params overloads always win a tie (C# § expanded form).
+        /// </summary>
+        private Match<T> TryMatchExpanded<T>(T candidate, ParameterInfo[] parameters, IReadOnlyList<EvalValue> arguments)
+            where T : MethodBase
+        {
+            if (_argumentNames != null)
+                for (var i = 0; i < _argumentNames.Count; i++)
+                    if (_argumentNames[i] != null)
+                        return null; // named args + params expansion: not supported
+
+            var paramsIndex = parameters.Length - 1;
+            if (arguments.Count < paramsIndex)
+                return null; // not enough args to fill the fixed parameters
+
+            var elementType = parameters[paramsIndex].ParameterType.GetElementType();
+            var coerced = new object[parameters.Length];
+            var score = 0;
+
+            // fixed leading parameters
+            for (var i = 0; i < paramsIndex; i++)
+            {
+                var kind = Classify(arguments[i], parameters[i].ParameterType);
+                if (kind == ConversionKind.None)
+                    return null;
+                score += (int)kind * 10;
+                coerced[i] = Coerce(arguments[i], parameters[i].ParameterType, kind);
+            }
+
+            // remaining args → the params array
+            var extra = arguments.Count - paramsIndex;
+            var array = Array.CreateInstance(elementType, extra);
+            for (var j = 0; j < extra; j++)
+            {
+                var arg = arguments[paramsIndex + j];
+                var kind = Classify(arg, elementType);
+                if (kind == ConversionKind.None)
+                    return null;
+                score += (int)kind * 10;
+                array.SetValue(Coerce(arg, elementType, kind), j);
+            }
+            coerced[paramsIndex] = array;
+            score += 1000; // expansion penalty: normal-form / non-params overloads win ties
+
+            return new Match<T> { Method = candidate, CoercedArguments = coerced, Score = score };
+        }
+
+        private Match<T> TryMatchNormal<T>(T candidate, ParameterInfo[] parameters, IReadOnlyList<EvalValue> arguments)
             where T : MethodBase
         {
             // map each argument to a parameter slot (positional first, then by name)

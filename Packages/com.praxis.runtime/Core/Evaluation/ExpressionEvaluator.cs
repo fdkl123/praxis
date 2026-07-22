@@ -104,7 +104,10 @@ namespace Praxis.Evaluation
             switch (expression)
             {
                 case LiteralSyntax literal:
-                    return literal.Value == null ? EvalValue.Null() : EvalValue.Of(literal.Value);
+                    if (literal.Value == null) return EvalValue.Null();
+                    // intern string literals so identical literals share one reference, matching
+                    // C# (ReferenceEquals("a", "a") is true — the compiler interns literals).
+                    return EvalValue.Of(literal.Value is string s ? string.Intern(s) : literal.Value);
 
                 case IdentifierNameSyntax identifier:
                     return ResolveIdentifier(identifier, scope);
