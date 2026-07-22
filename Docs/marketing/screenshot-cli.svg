@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" font-family="'Segoe UI', 'Helvetica Neue', system-ui, sans-serif">
+  <defs>
+    <linearGradient id="brandL" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2DD4BF"/><stop offset="0.55" stop-color="#38BDF8"/><stop offset="1" stop-color="#A78BFA"/>
+    </linearGradient>
+    <radialGradient id="gL" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#38BDF8" stop-opacity="0.16"/><stop offset="1" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gL2" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#A78BFA" stop-opacity="0.20"/><stop offset="1" stop-color="#A78BFA" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="gridL" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#161F30" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1600" height="1000" fill="#080B11"/>
+  <rect width="1600" height="1000" fill="url(#gridL)"/>
+  <circle cx="360" cy="140" r="520" fill="url(#gL)"/>
+  <circle cx="1320" cy="760" r="480" fill="url(#gL2)"/>
+
+  <text x="80" y="86" font-size="22" letter-spacing="3" font-weight="500" fill="#9BD4F5">FROM YOUR TERMINAL · AND YOUR AI</text>
+  <text x="78" y="140" font-size="46" font-weight="700" fill="#EAF1F8">One command to reach a live game — or let an agent drive</text>
+
+  <!-- terminal window -->
+  <g transform="translate(80,176)">
+    <rect x="0" y="0" width="880" height="668" rx="14" fill="#0B121C" stroke="#26374F"/>
+    <rect x="0" y="0" width="880" height="46" rx="14" fill="#0A101A"/>
+    <rect x="0" y="30" width="880" height="16" fill="#0A101A"/>
+    <circle cx="26" cy="23" r="6" fill="#FF5F57"/><circle cx="48" cy="23" r="6" fill="#FEBC2E"/><circle cx="70" cy="23" r="6" fill="#28C840"/>
+    <text x="440" y="29" text-anchor="middle" fill="#6B7B8F" font-size="16" font-family="'Cascadia Code','Consolas',monospace">zsh — praxis</text>
+
+    <g font-family="'Cascadia Code','Consolas',monospace" font-size="17.5">
+      <text x="26" y="92" fill="#4ADE80">$</text>
+      <text x="48" y="92" fill="#CBD5E1">praxis discover</text>
+      <text x="26" y="122" fill="#7FE7DC">▸ 192.168.1.5:9977</text>
+      <text x="290" y="122" fill="#6B7B8F">Android · "MyGame" · IL2CPP</text>
+
+      <text x="26" y="166" fill="#4ADE80">$</text>
+      <text x="48" y="166" fill="#CBD5E1">praxis eval 192.168.1.5:9977 --json \</text>
+      <text x="48" y="192" fill="#CBD5E1">  -e "Time.frameCount"</text>
+      <text x="26" y="222" fill="#93A4B8">{ "ok": true, "result": </text>
+      <text x="330" y="222" fill="#FBBF24">8421</text>
+      <text x="378" y="222" fill="#93A4B8">, "type": "int" }</text>
+
+      <text x="26" y="266" fill="#4ADE80">$</text>
+      <text x="48" y="266" fill="#CBD5E1">praxis repl 192.168.1.5:9977</text>
+      <text x="26" y="296" fill="#7FE7DC">praxis›</text>
+      <text x="120" y="296" fill="#CBD5E1">using System.Linq</text>
+      <text x="26" y="326" fill="#7FE7DC">praxis›</text>
+      <text x="120" y="326" fill="#CBD5E1">GameObject.FindObjectsOfType&lt;Rigidbody&gt;()</text>
+      <text x="140" y="352" fill="#CBD5E1">.Count(r =&gt; r.velocity.magnitude &gt; 0)</text>
+      <text x="26" y="382" fill="#4ADE80">= 12</text>
+
+      <text x="26" y="426" fill="#7FE7DC">praxis›</text>
+      <text x="120" y="426" fill="#CBD5E1">Physics.gravity = new Vector3(0, -2, 0)</text>
+      <text x="26" y="456" fill="#FBBF24">= (0.0, -2.0, 0.0)</text>
+      <text x="26" y="486" fill="#6B7B8F">// tweak, watch, iterate — no rebuild</text>
+
+      <text x="26" y="536" fill="#4ADE80">$</text>
+      <text x="48" y="536" fill="#CBD5E1">praxis observe "Player.hp" --ms 250 --for 3s</text>
+      <text x="26" y="566" fill="#93A4B8">100 · 92 · 78 · 61 ▁▃▅ streaming…</text>
+    </g>
+    <rect x="14" y="600" width="852" height="42" rx="8" fill="#0A101A" stroke="#26374F"/>
+    <text x="30" y="627" font-family="'Cascadia Code','Consolas',monospace" font-size="17" fill="#4ADE80">$</text>
+    <rect x="52" y="611" width="2" height="22" fill="#2DD4BF"/>
+    <text x="70" y="627" font-family="'Cascadia Code','Consolas',monospace" font-size="16" fill="#5C6B7E">pure stdio · never blocks · exit code = failures</text>
+  </g>
+
+  <!-- AI / MCP side card -->
+  <g transform="translate(1000,176)">
+    <rect x="0" y="0" width="520" height="668" rx="14" fill="#100E1C" stroke="#33285a"/>
+    <g transform="translate(28,34)">
+      <circle cx="16" cy="12" r="14" fill="none" stroke="#C6B6FB" stroke-width="2.5"/>
+      <circle cx="16" cy="12" r="3.4" fill="#C6B6FB"/>
+      <text x="46" y="10" font-size="20" font-weight="600" fill="#EAF1F8">MCP for AI agents</text>
+      <text x="46" y="34" font-size="15" fill="#A98FE8">Claude Code · Cursor · Codex · Trae</text>
+    </g>
+
+    <g transform="translate(28,110)" font-family="'Cascadia Code','Consolas',monospace" font-size="14.5">
+      <rect x="0" y="0" width="464" height="86" rx="10" fill="#0C0A16" stroke="#2b2350"/>
+      <text x="18" y="30" fill="#6B7B8F">$ claude mcp add praxis \</text>
+      <text x="18" y="54" fill="#CBD5E1">  -- praxis mcp</text>
+      <text x="18" y="74" fill="#5C6B7E">tools: praxis_eval · discover · snapshot · observe</text>
+    </g>
+
+    <g transform="translate(28,224)" font-size="16">
+      <text x="0" y="0" fill="#93A4B8" font-style="italic">"why aren't the enemies dying</text>
+      <text x="0" y="26" fill="#93A4B8" font-style="italic">in the running game?"</text>
+    </g>
+
+    <g transform="translate(28,286)" font-family="'Cascadia Code','Consolas',monospace" font-size="14.5">
+      <text x="0" y="0" fill="#A78BFA">discover</text><text x="120" y="0" fill="#6B7B8F">→ device found</text>
+      <text x="0" y="30" fill="#A78BFA">snapshot</text><text x="120" y="30" fill="#6B7B8F">→ 3 Enemy, hp 0</text>
+      <text x="0" y="60" fill="#A78BFA">observe</text><text x="120" y="60" fill="#6B7B8F">→ despawn never fires</text>
+      <text x="0" y="90" fill="#A78BFA">eval</text><text x="120" y="90" fill="#6B7B8F">→ verify the fix live</text>
+    </g>
+
+    <g transform="translate(28,410)">
+      <rect x="0" y="0" width="464" height="220" rx="10" fill="#0C1420" stroke="#22304A"/>
+      <text x="20" y="34" font-size="15" font-weight="500" fill="#7FE7DC">Why it's different</text>
+      <g font-size="15.5" fill="#C6D2E0">
+        <text x="20" y="70">✓  Executes in the real running build</text>
+        <text x="20" y="102">✓  Reads binding errors → self-corrects</text>
+        <text x="20" y="134">✓  No source guessing, no rebuild loop</text>
+        <text x="20" y="166">✓  Same session shared with a human</text>
+        <text x="20" y="198">✓  Structured JSON — agent-friendly</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- caption band -->
+  <g transform="translate(80,884)">
+    <rect x="0" y="0" width="1440" height="84" rx="12" fill="#0C1420" stroke="#22304A"/>
+    <rect x="0" y="0" width="6" height="84" rx="3" fill="url(#brandL)"/>
+    <text x="34" y="38" font-size="24" font-weight="600" fill="#EAF1F8">Scriptable, pipe-friendly, and the execution backend for AI coding agents</text>
+    <text x="34" y="68" font-size="18" fill="#93A4B8">discover → eval → repl → observe · JSON output · every MCP tool has a CLI equivalent</text>
+  </g>
+</svg>

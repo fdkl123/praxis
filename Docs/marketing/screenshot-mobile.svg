@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" font-family="'Segoe UI', 'Helvetica Neue', system-ui, sans-serif">
+  <defs>
+    <linearGradient id="brandM" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2DD4BF"/><stop offset="0.55" stop-color="#38BDF8"/><stop offset="1" stop-color="#A78BFA"/>
+    </linearGradient>
+    <radialGradient id="gM" cx="0.5" cy="0.4" r="0.6">
+      <stop offset="0" stop-color="#2DD4BF" stop-opacity="0.16"/><stop offset="1" stop-color="#2DD4BF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16324A"/><stop offset="1" stop-color="#0F1E30"/>
+    </linearGradient>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#123227"/><stop offset="1" stop-color="#0C1F1A"/>
+    </linearGradient>
+    <pattern id="gridM" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#161F30" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1600" height="1000" fill="#080B11"/>
+  <rect width="1600" height="1000" fill="url(#gridM)"/>
+  <circle cx="800" cy="360" r="620" fill="url(#gM)"/>
+
+  <text x="800" y="86" text-anchor="middle" font-size="22" letter-spacing="3" font-weight="500" fill="#7FE7DC">ON THE REAL DEVICE</text>
+  <text x="800" y="140" text-anchor="middle" font-size="46" font-weight="700" fill="#EAF1F8">Debug the shipped IL2CPP build, live</text>
+
+  <!-- phone -->
+  <g transform="translate(575,180)">
+    <rect x="0" y="0" width="450" height="708" rx="46" fill="#05070B" stroke="#2A3A52" stroke-width="3"/>
+    <rect x="14" y="16" width="422" height="676" rx="34" fill="#0A0F17"/>
+    <rect x="175" y="24" width="100" height="20" rx="10" fill="#05070B"/>
+
+    <!-- game scene (top) -->
+    <clipPath id="screenClip"><rect x="18" y="20" width="414" height="668" rx="30"/></clipPath>
+    <g clip-path="url(#screenClip)">
+      <rect x="18" y="20" width="414" height="330" fill="url(#sky)"/>
+      <rect x="18" y="300" width="414" height="388" fill="url(#ground)"/>
+      <path d="M18 300 L432 300" stroke="#1E4A3C" stroke-width="2"/>
+      <!-- player cube -->
+      <g transform="translate(150,236)">
+        <path d="M0 34 L34 20 L68 34 L68 74 L34 88 L0 74 Z" fill="#1B6E63"/>
+        <path d="M0 34 L34 48 L68 34 L34 20 Z" fill="#2DD4BF"/>
+        <path d="M34 48 L34 88 L68 74 L68 34 Z" fill="#17564E"/>
+      </g>
+      <!-- enemies (capsule-ish) -->
+      <g fill="#5A3140">
+        <rect x="256" y="250" width="26" height="52" rx="13"/>
+        <rect x="300" y="258" width="26" height="52" rx="13"/>
+        <rect x="344" y="252" width="26" height="52" rx="13"/>
+      </g>
+      <!-- HUD -->
+      <text x="34" y="66" font-family="'Cascadia Code','Consolas',monospace" font-size="18" fill="#EAF1F8">HP 100</text>
+      <text x="34" y="92" font-family="'Cascadia Code','Consolas',monospace" font-size="14" fill="#7FE7DC">Praxis 0.1.0  tcp:9977</text>
+      <text x="416" y="66" text-anchor="end" font-family="'Cascadia Code','Consolas',monospace" font-size="14" fill="#9BD4F5">fps 60</text>
+
+      <!-- console overlay (bottom) -->
+      <rect x="18" y="360" width="414" height="328" fill="#060A11" opacity="0.94"/>
+      <rect x="18" y="360" width="414" height="34" fill="#0C131F"/>
+      <text x="34" y="382" font-size="14" font-weight="500" fill="url(#brandM)">Praxis console</text>
+      <text x="416" y="382" text-anchor="end" font-family="'Cascadia Code','Consolas',monospace" font-size="12" fill="#5C6B7E">on-device</text>
+      <g font-family="'Cascadia Code','Consolas',monospace" font-size="14.5">
+        <text x="34" y="422" fill="#4ADE80">›</text>
+        <text x="50" y="422" fill="#CBD5E1">Enemies.Count(e =&gt; e.hp&lt;=0)</text>
+        <text x="34" y="446" fill="#FBBF24">= 3</text>
+        <text x="34" y="480" fill="#4ADE80">›</text>
+        <text x="50" y="480" fill="#CBD5E1">Player.hp = 250</text>
+        <text x="34" y="504" fill="#4ADE80">= 250</text>
+        <text x="34" y="538" fill="#4ADE80">›</text>
+        <text x="50" y="538" fill="#CBD5E1">Time.timeScale = 0.5f</text>
+        <text x="34" y="562" fill="#7FE7DC">applied on the running app</text>
+      </g>
+      <rect x="30" y="586" width="390" height="34" rx="8" fill="#0A101A" stroke="#26374F"/>
+      <text x="44" y="608" font-family="'Cascadia Code','Consolas',monospace" font-size="14" fill="#4ADE80">›</text>
+      <rect x="60" y="592" width="2" height="20" fill="#2DD4BF"/>
+      <!-- three-finger hint -->
+      <g transform="translate(180,646)">
+        <circle cx="0" cy="0" r="9" fill="#2DD4BF" opacity="0.5"/>
+        <circle cx="36" cy="0" r="9" fill="#38BDF8" opacity="0.5"/>
+        <circle cx="72" cy="0" r="9" fill="#A78BFA" opacity="0.5"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- left annotations -->
+  <g font-size="19">
+    <g transform="translate(120,300)">
+      <rect x="0" y="0" width="380" height="76" rx="12" fill="#0C1420" stroke="#22304A"/>
+      <rect x="0" y="0" width="5" height="76" rx="2.5" fill="#2DD4BF"/>
+      <text x="24" y="32" font-weight="600" fill="#EAF1F8">Ships inside your build</text>
+      <text x="24" y="58" font-size="15.5" fill="#93A4B8">code-built uGUI overlay, zero asset deps</text>
+    </g>
+    <g transform="translate(120,420)">
+      <rect x="0" y="0" width="380" height="76" rx="12" fill="#0C1420" stroke="#22304A"/>
+      <rect x="0" y="0" width="5" height="76" rx="2.5" fill="#38BDF8"/>
+      <text x="24" y="32" font-weight="600" fill="#EAF1F8">Reads real state, on the device</text>
+      <text x="24" y="58" font-size="15.5" fill="#93A4B8">no editor, no attach, no source rebuild</text>
+    </g>
+  </g>
+
+  <!-- right annotations -->
+  <g font-size="19">
+    <g transform="translate(1100,300)">
+      <rect x="0" y="0" width="380" height="76" rx="12" fill="#0C1420" stroke="#22304A"/>
+      <rect x="375" y="0" width="5" height="76" rx="2.5" fill="#A78BFA"/>
+      <text x="24" y="32" font-weight="600" fill="#EAF1F8">Three-finger hold to open</text>
+      <text x="24" y="58" font-size="15.5" fill="#93A4B8">backquote on desktop · gesture on mobile</text>
+    </g>
+    <g transform="translate(1100,420)">
+      <rect x="0" y="0" width="380" height="76" rx="12" fill="#0C1420" stroke="#22304A"/>
+      <rect x="375" y="0" width="5" height="76" rx="2.5" fill="#4ADE80"/>
+      <text x="24" y="32" font-weight="600" fill="#EAF1F8">IL2CPP · ARM64 — verified</text>
+      <text x="24" y="58" font-size="15.5" fill="#93A4B8">safe reflection only, no JIT</text>
+    </g>
+    <g transform="translate(1100,540)">
+      <rect x="0" y="0" width="380" height="76" rx="12" fill="#0C1420" stroke="#22304A"/>
+      <rect x="375" y="0" width="5" height="76" rx="2.5" fill="#FBBF24"/>
+      <text x="24" y="32" font-weight="600" fill="#EAF1F8">On-screen status</text>
+      <text x="24" y="58" font-size="15.5" fill="#93A4B8">smoke-test with no adb / logcat</text>
+    </g>
+  </g>
+
+  <!-- caption band -->
+  <g transform="translate(80,912)">
+    <rect x="0" y="0" width="1440" height="72" rx="12" fill="#0C1420" stroke="#22304A"/>
+    <rect x="0" y="0" width="6" height="72" rx="3" fill="url(#brandM)"/>
+    <text x="34" y="34" font-size="23" font-weight="600" fill="#EAF1F8">The same runtime, in the player's hands — inspect and change a real build in real time</text>
+    <text x="34" y="60" font-size="17" fill="#93A4B8">Development builds only · stripped entirely from release with one define</text>
+  </g>
+</svg>

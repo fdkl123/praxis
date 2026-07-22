@@ -6,12 +6,25 @@ platforms want **PNG/JPG**, so export before uploading (see below).
 
 ## Assets
 
+### Brand / listing
+
 | File | Size | Use |
 |---|---|---|
 | [`icon.svg`](icon.svg) | 160×160 | Asset Store **icon** |
 | [`card.svg`](card.svg) | 420×280 | Asset Store **card** (search/browse thumbnail) |
 | [`cover.svg`](cover.svg) | 1600×900 | Asset Store **cover / key image**, hero banner, docs header |
 | [`social.svg`](social.svg) | 1280×640 | GitHub social preview, X/LinkedIn/Discord share card |
+
+### Screenshots (one per angle, for the listing gallery)
+
+| File | Size | Angle |
+|---|---|---|
+| [`screenshot-editor.svg`](screenshot-editor.svg) | 1600×1000 | **Editor / PC** — Praxis Console docked in Unity: snapshot → read → mutate live, no recompile |
+| [`screenshot-cli.svg`](screenshot-cli.svg) | 1600×1000 | **CLI + AI** — `discover → eval → repl → observe` in a terminal, and MCP driving from an agent |
+| [`screenshot-mobile.svg`](screenshot-mobile.svg) | 1600×1000 | **Mobile / on-device** — in-game console overlay on a real IL2CPP build, three-finger open |
+
+All illustrative content uses generic mock objects only (`Enemy`, `Player`, `GameManager`,
+`Rigidbody`, `Time`, fake IPs) — no proprietary code, data, or project names.
 
 All four share one visual system: deep `#0A0E14` canvas, subtle grid, teal→cyan→violet brand
 gradient (`#2DD4BF → #38BDF8 → #A78BFA`), a live terminal panel, and the four-surfaces story
