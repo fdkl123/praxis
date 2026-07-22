@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" font-family="'Segoe UI', 'Helvetica Neue', system-ui, sans-serif">
+  <defs>
+    <linearGradient id="brandS" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2DD4BF"/>
+      <stop offset="0.55" stop-color="#38BDF8"/>
+      <stop offset="1" stop-color="#A78BFA"/>
+    </linearGradient>
+    <radialGradient id="gS" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#2DD4BF" stop-opacity="0.26"/>
+      <stop offset="1" stop-color="#2DD4BF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gS2" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#A78BFA" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#A78BFA" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="gridS" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#182338" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="panelS" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#141D2C"/>
+      <stop offset="1" stop-color="#0E1521"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="640" fill="#0A0E14"/>
+  <rect width="1280" height="640" fill="url(#gridS)"/>
+  <circle cx="1120" cy="120" r="440" fill="url(#gS)"/>
+  <circle cx="160" cy="600" r="420" fill="url(#gS2)"/>
+
+  <g transform="translate(96,84)">
+    <rect x="0" y="0" width="336" height="38" rx="19" fill="#0E1826" stroke="#234055"/>
+    <circle cx="22" cy="19" r="5" fill="#2DD4BF"/>
+    <text x="40" y="25" fill="#7FE7DC" font-size="16" letter-spacing="3" font-weight="500">UNITY EMBEDDED C# RUNTIME</text>
+  </g>
+
+  <text x="92" y="248" font-size="128" font-weight="700" letter-spacing="-2" fill="url(#brandS)">Praxis</text>
+  <text x="96" y="316" font-size="46" font-weight="600" fill="#EAF1F8">AI Execution Engine for Unity</text>
+  <text x="96" y="366" font-size="25" fill="#93A4B8">Run C# live inside your running game — from the console,</text>
+  <text x="96" y="400" font-size="25" fill="#93A4B8">your terminal, the Editor, or an AI agent.</text>
+
+  <g font-size="18" font-weight="500" transform="translate(96,446)">
+    <rect x="0" y="0" width="236" height="44" rx="22" fill="#0F2020" stroke="#2DD4BF" stroke-opacity="0.5"/>
+    <text x="26" y="29" fill="#8FEDE1">IL2CPP &amp; HybridCLR</text>
+    <rect x="252" y="0" width="176" height="44" rx="22" fill="#141A2C" stroke="#38BDF8" stroke-opacity="0.5"/>
+    <text x="278" y="29" fill="#9BD4F5">No Roslyn</text>
+    <rect x="448" y="0" width="238" height="44" rx="22" fill="#181428" stroke="#A78BFA" stroke-opacity="0.5"/>
+    <text x="474" y="29" fill="#C6B6FB">Console · CLI · MCP</text>
+  </g>
+
+  <g transform="translate(760,150)">
+    <rect x="0" y="0" width="424" height="344" rx="14" fill="url(#panelS)" stroke="#26374F"/>
+    <rect x="0" y="0" width="424" height="40" rx="14" fill="#0C131F"/>
+    <rect x="0" y="26" width="424" height="14" fill="#0C131F"/>
+    <circle cx="24" cy="20" r="5.5" fill="#FF5F57"/>
+    <circle cx="44" cy="20" r="5.5" fill="#FEBC2E"/>
+    <circle cx="64" cy="20" r="5.5" fill="#28C840"/>
+    <text x="212" y="25" text-anchor="middle" fill="#5C6B7E" font-size="14" font-family="'Cascadia Code','Consolas',monospace">praxis — live session</text>
+    <g font-family="'Cascadia Code','Consolas',monospace" font-size="18">
+      <text x="26" y="88" fill="#4ADE80">$</text>
+      <text x="46" y="88" fill="#CBD5E1">praxis eval -e</text>
+      <text x="26" y="126" fill="#7FE7DC">FindObjectsOfType&lt;Enemy&gt;()</text>
+      <text x="58" y="158" fill="#93A4B8">.Count(e =&gt; e.hp &lt;= 0)</text>
+      <text x="26" y="206" fill="#4ADE80">=</text>
+      <text x="48" y="206" fill="#FBBF24" font-weight="700">3</text>
+      <text x="26" y="256" fill="#A78BFA">observe</text>
+      <text x="124" y="256" fill="#93A4B8">"player.hp" 3s</text>
+      <rect x="26" y="278" width="372" height="8" rx="4" fill="#132033"/>
+      <rect x="26" y="278" width="250" height="8" rx="4" fill="#2DD4BF"/>
+      <text x="26" y="316" fill="#5C6B7E">// real state, real time</text>
+    </g>
+  </g>
+</svg>
