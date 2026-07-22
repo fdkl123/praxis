@@ -38,7 +38,6 @@ public static class Program
     {
         Console.OutputEncoding = Encoding.UTF8;
 
-        var praxis = new PraxisRuntime(initialUsings: Imports);
         var roslyn = ScriptOptions.Default
             .WithImports(Imports)
             .WithReferences(typeof(object).Assembly, typeof(Enumerable).Assembly, typeof(Uri).Assembly);
@@ -48,6 +47,10 @@ public static class Program
 
         foreach (var expr in Cases.All)
         {
+            // Fresh runtime per case: submissions may declare variables, and a shared session
+            // would leak them across cases (and diverge from Roslyn, which evaluates each case
+            // independently). Isolation keeps the two oracles comparable.
+            var praxis = new PraxisRuntime(initialUsings: Imports);
             var (pOk, pVal, pErr) = EvalPraxis(praxis, expr);
             var (rOk, rVal, rErr) = await EvalRoslyn(roslyn, expr);
 

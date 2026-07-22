@@ -1,6 +1,11 @@
 namespace Praxis.DiffTest;
 
-/// <summary>Adversarial expression battery — edges where a reflection interpreter tends to diverge from C#.</summary>
+/// <summary>
+/// Adversarial battery — expressions, statements, control flow, and BCL usage at the edges
+/// where a reflection interpreter tends to diverge from C#. Each case is evaluated by both
+/// Praxis and Roslyn; submissions may declare locals (a fresh runtime per case keeps the two
+/// oracles isolated). REPL semantics: the value of the last expression is the result.
+/// </summary>
 public static class Cases
 {
     public static readonly string[] All =
@@ -92,5 +97,115 @@ public static class Cases
 
         // ---- unary / increment-in-expression avoided (statement-y); use unary only
         "-(-5)", "!(1 > 2)", "-5 + 3", "+7",
+
+        // ================= statements & control flow (REPL: last expression is the result) =========
+
+        // ---- local variables, assignment, compound assignment
+        "var x = 5; x + 1", "int x = 5; x += 3; x", "var x = 5; x *= 2; x",
+        "var x = 20; x -= 8; x", "var x = 17; x /= 5; x", "var x = 17; x %= 5; x",
+        "var x = 3; x <<= 2; x", "var x = 40; x >>= 2; x", "var x = 6; x &= 3; x",
+        "var x = 6; x |= 1; x", "var x = 6; x ^= 2; x",
+        "var a = 1; var b = 2; a + b", "var s = \"a\"; s += \"b\"; s += \"c\"; s",
+
+        // ---- pre/post increment semantics
+        "var i = 5; i++", "var i = 5; ++i", "var i = 5; i++; i", "var i = 5; i--; i",
+        "var i = 5; var j = i++; j", "var i = 5; var j = ++i; j",
+
+        // ---- if / else
+        "var x = 10; if (x > 5) x = 1; else x = 2; x",
+        "var x = 3; if (x > 5) x = 1; else x = 2; x",
+        "var x = 7; if (x > 10) x = 1; else if (x > 5) x = 2; else x = 3; x",
+
+        // ---- for
+        "var s = 0; for (var i = 0; i < 5; i++) s += i; s",
+        "var s = 0; for (var i = 1; i <= 100; i++) s += i; s",
+        "var p = 1; for (var i = 1; i <= 5; i++) p *= i; p",
+        "var c = 0; for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) c++; c",
+
+        // ---- foreach
+        "var s = 0; foreach (var i in new[] { 1, 2, 3, 4 }) s += i; s",
+        "var s = \"\"; foreach (var w in new[] { \"a\", \"b\", \"c\" }) s += w; s",
+        "var s = 0; foreach (var i in Enumerable.Range(1, 10)) s += i; s",
+
+        // ---- while
+        "var i = 0; while (i < 10) i++; i",
+        "var n = 1; var c = 0; while (n < 100) { n *= 2; c++; } c",
+
+        // ---- break / continue
+        "var n = 0; for (var i = 0; i < 10; i++) { if (i == 5) break; n++; } n",
+        "var n = 0; for (var i = 0; i < 10; i++) { if (i % 2 == 0) continue; n++; } n",
+        "var s = 0; foreach (var i in new[] { 1, 2, 3, 4, 5 }) { if (i > 3) break; s += i; } s",
+
+        // ---- block scope
+        "var x = 5; { var y = 10; x += y; } x",
+        "var x = 1; if (true) { var y = 2; x = x + y; } x",
+
+        // ---- ternary chains as statements
+        "var x = 3; var y = x > 0 ? \"pos\" : \"neg\"; y",
+        "var x = 0; var y = x > 0 ? 1 : x < 0 ? -1 : 0; y",
+
+        // ================= collections mutated over statements =================
+        "var a = new int[3]; a[0] = 5; a[1] = 10; a[0] + a[1]",
+        "var a = new[] { 1, 2, 3 }; a[1] += 10; a[1]",
+        "var a = new[] { 1, 2, 3 }; a[0]++; a[0]",
+        "var list = new List<int>(); list.Add(1); list.Add(2); list.Add(3); list.Count",
+        "var list = new List<int> { 1, 2, 3 }; list.RemoveAt(0); list[0]",
+        "var d = new Dictionary<string, int>(); d[\"a\"] = 1; d[\"b\"] = 2; d[\"a\"] + d[\"b\"]",
+        "var d = new Dictionary<string, int> { { \"x\", 10 } }; d.ContainsKey(\"x\")",
+        "var set = new HashSet<int> { 1, 2, 2, 3 }; set.Count",
+        "var q = new Queue<int>(); q.Enqueue(1); q.Enqueue(2); q.Dequeue()",
+        "var st = new Stack<int>(); st.Push(1); st.Push(2); st.Pop()",
+
+        // ================= deeper BCL =================
+
+        // ---- DateTime / TimeSpan (deterministic — fixed constructor values only)
+        "new System.DateTime(2020, 1, 1).AddDays(31).Month",
+        "new System.DateTime(2020, 2, 1).DayOfWeek.ToString()",
+        "(new System.DateTime(2020, 1, 10) - new System.DateTime(2020, 1, 1)).Days",
+        "new System.DateTime(2021, 6, 15).Year", "System.TimeSpan.FromHours(2).TotalMinutes",
+        "System.TimeSpan.FromMinutes(90).TotalHours", "System.DateTime.IsLeapYear(2020)",
+
+        // ---- StringBuilder / Convert / Format
+        "var sb = new System.Text.StringBuilder(); sb.Append(\"a\"); sb.Append(\"b\"); sb.ToString()",
+        "var sb = new System.Text.StringBuilder(); sb.Append('x', 3); sb.ToString()",
+        "System.Convert.ToInt32(\"123\")", "System.Convert.ToInt32(\"FF\", 16)",
+        "System.String.Format(\"{0}-{1}\", 1, 2)", "System.String.Format(\"{0:D3}\", 7)",
+
+        // ---- more string ops
+        "\"Hello World\".Replace(\"o\", \"0\")", "\"abcdef\".Substring(2)",
+        "\"hello\".StartsWith(\"he\")", "\"hello\".EndsWith(\"lo\")",
+        "\"a-b-c\".Split('-').Length", "\"a,b,,c\".Split(',').Length",
+        "\"Hello\".ToCharArray().Length", "\"HELLO\".ToLowerInvariant()",
+        "\"hello\".IndexOf(\"l\")", "\"hello\".LastIndexOf(\"l\")",
+        "string.Concat(\"a\", \"b\", \"c\")", "\"  trim  \".TrimStart().TrimEnd()",
+        "\"abc\".Insert(1, \"X\")", "\"abcdef\".Remove(2)",
+
+        // ---- more Math
+        "System.Math.Truncate(3.7)", "System.Math.Ceiling(3.1)", "System.Math.Log10(1000.0)",
+        "System.Math.Max(1.5, 2.5)", "System.Math.Abs(-5.5)", "System.Math.Abs(-5L)",
+        "System.Math.Sign(-3.5)", "System.Math.Round(3.14159, 2)",
+
+        // ---- nullable helpers
+        "((int?)null).GetValueOrDefault()", "((int?)5).GetValueOrDefault(9)",
+        "((int?)null).GetValueOrDefault(9)", "default(int)", "default(bool)",
+        "default(string) == null",
+
+        // ---- more LINQ (projection, grouping, dictionary materialization)
+        "new[] { 3, 1, 2 }.OrderByDescending(x => x).First()",
+        "new[] { 1, 2, 3, 4, 5 }.Skip(2).Take(2).Sum()",
+        "new[] { 1, 2, 3 }.Select((x, i) => x + i).Sum()",
+        "new[] { 1, 2, 3, 4 }.GroupBy(x => x % 2).Count()",
+        "new[] { 1, 2, 3 }.Aggregate(0, (a, b) => a + b)",
+        "string.Join(\",\", new[] { 1, 2, 3 })",
+        "new[] { 1, 2, 3 }.ToDictionary(x => x, x => x * x)[3]",
+        "Enumerable.Range(1, 10).Where(x => x % 2 == 0).Sum()",
+        "new[] { \"ab\", \"cd\" }.SelectMany(s => s).Count()",
+        "new[] { 1, 2, 3, 4 }.Last()", "new[] { 1, 2, 3, 4 }.ElementAt(2)",
+        "new[] { 1, 2, 3 }.FirstOrDefault(x => x > 5)",
+        "new[] { 1, 2, 3, 4 }.TakeWhile(x => x < 3).Count()",
+        "new[] { 1, 2, 3, 4 }.SkipWhile(x => x < 3).Count()",
+        "new[] { 3, 1, 2 }.OrderBy(x => x).ToArray()[0]",
+        "Enumerable.Range(1, 5).Reverse().First()",
+        "new[] { 1, 1, 2, 3, 3, 3 }.GroupBy(x => x).Select(g => g.Count()).Max()",
     };
 }

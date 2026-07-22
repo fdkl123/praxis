@@ -99,6 +99,14 @@ namespace Praxis.Binding
                 if (TiedOnlyAtLambdaParameters(tied, arguments))
                     return tied.OrderBy(m => Signature(m.Method), StringComparer.Ordinal).First();
 
+                // tie-break 3: C# "better function member" — when the coarse score ties (e.g.
+                // both FromMinutes(long) and FromMinutes(double) are numeric matches for an int),
+                // pick the one whose parameter types are the better conversion targets:
+                // int→long beats int→double because long→double exists but not the reverse.
+                var better = BestByConversion(tied, arguments);
+                if (better != null)
+                    return better;
+
                 var signatures = tied.Select(m => Signature(m.Method)).ToList();
                 throw new PraxisBindException(ErrorCodes.AmbiguousOverload,
                     $"call to '{displayName}' is ambiguous between:\n  " + string.Join("\n  ", signatures), span, signatures);
@@ -107,6 +115,78 @@ namespace Praxis.Binding
         }
 
         private static bool SameMethod(MethodBase a, MethodBase b) => a == b;
+
+        /// <summary>
+        /// C# "better function member" tie-break (§ Better conversion from expression). Returns the
+        /// unique candidate that is better than every other — better at some argument and worse at
+        /// none — comparing parameter types as conversion targets. Conservative: only positional,
+        /// same-arity candidates; returns null (stay ambiguous) if there's no unique winner.
+        /// </summary>
+        private Match<T> BestByConversion<T>(List<Match<T>> tied, IReadOnlyList<EvalValue> arguments)
+            where T : MethodBase
+        {
+            if (_argumentNames != null) return null;
+            var arity = tied[0].Method.GetParameters().Length;
+            if (arity != arguments.Count) return null;
+            foreach (var m in tied)
+                if (m.Method.GetParameters().Length != arity) return null;
+
+            foreach (var candidate in tied)
+            {
+                var wins = true;
+                foreach (var other in tied)
+                {
+                    if (ReferenceEquals(candidate, other)) continue;
+                    if (!IsBetterFunctionMember(candidate.Method, other.Method, arguments))
+                    {
+                        wins = false;
+                        break;
+                    }
+                }
+                if (wins)
+                    return candidate;
+            }
+            return null;
+        }
+
+        private static bool IsBetterFunctionMember(MethodBase a, MethodBase b, IReadOnlyList<EvalValue> arguments)
+        {
+            var pa = a.GetParameters();
+            var pb = b.GetParameters();
+            var anyBetter = false;
+            for (var i = 0; i < arguments.Count; i++)
+            {
+                if (arguments[i].IsNull || arguments[i].Value is Invocation.LambdaValue)
+                    continue; // no ranking signal from these
+                var cmp = CompareConversionTarget(arguments[i].EffectiveType,
+                    pa[i].ParameterType, pb[i].ParameterType);
+                if (cmp < 0) return false;   // a is worse somewhere → not better overall
+                if (cmp > 0) anyBetter = true;
+            }
+            return anyBetter;
+        }
+
+        /// <summary>+1 if t1 is the better target for argType, -1 if t2 is, 0 if neither dominates.</summary>
+        private static int CompareConversionTarget(Type argType, Type t1, Type t2)
+        {
+            if (t1 == t2) return 0;
+            if (argType == t1) return 1;   // exact match is unbeatable
+            if (argType == t2) return -1;
+
+            var n1 = Nullable.GetUnderlyingType(t1) ?? t1;
+            var n2 = Nullable.GetUnderlyingType(t2) ?? t2;
+            var numeric1 = NumericConversions.IsNumeric(n1) && NumericConversions.HasImplicit(argType, n1);
+            var numeric2 = NumericConversions.IsNumeric(n2) && NumericConversions.HasImplicit(argType, n2);
+            if (numeric1 && numeric2)
+            {
+                // the smaller target (t1 implicitly converts to t2) is the better one
+                var oneToTwo = NumericConversions.HasImplicit(n1, n2);
+                var twoToOne = NumericConversions.HasImplicit(n2, n1);
+                if (oneToTwo && !twoToOne) return 1;
+                if (twoToOne && !oneToTwo) return -1;
+            }
+            return 0;
+        }
 
         private static bool TiedOnlyAtLambdaParameters<T>(List<Match<T>> tied, IReadOnlyList<EvalValue> arguments)
             where T : MethodBase

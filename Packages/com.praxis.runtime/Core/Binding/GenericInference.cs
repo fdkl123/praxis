@@ -63,10 +63,13 @@ namespace Praxis.Binding
         }
 
         /// <summary>
-        /// Finds a lambda argument whose delegate return type is <paramref name="target"/>,
+        /// Finds a lambda argument whose delegate RETURN position mentions <paramref name="target"/>,
         /// runs its interpreted body against a sample element drawn from a source sequence
-        /// argument, and returns the runtime type of the result. Handles single-parameter
-        /// selectors (the common LINQ case); returns null when it can't sample safely.
+        /// argument, and recovers the target's type from the runtime result. Handles selectors
+        /// whose first parameter is the source element and whose remaining parameters are concrete
+        /// (e.g. the <c>int</c> index in <c>Select((x, i) =&gt; …)</c>), and return positions that
+        /// merely contain the target (<c>SelectMany</c>'s <c>Func&lt;T, IEnumerable&lt;TResult&gt;&gt;</c>).
+        /// Returns null when it can't sample safely.
         /// </summary>
         private static Type InferFromLambdaReturn(System.Reflection.MethodInfo definition,
             System.Reflection.ParameterInfo[] parameters, IReadOnlyList<EvalValue> arguments,
@@ -80,23 +83,40 @@ namespace Praxis.Binding
 
                 var delegateArgs = pType.GetGenericArguments();
                 var ret = delegateArgs[delegateArgs.Length - 1];   // Func<...,TResult> return
-                if (!ret.IsGenericParameter || ret != target) continue;
+                if (!Mentions(ret, target)) continue;              // TResult, or IEnumerable<TResult>, …
 
                 var inputCount = delegateArgs.Length - 1;
-                if (inputCount != lambda.ParameterCount || inputCount != 1) continue; // single-arg selectors only
+                if (inputCount != lambda.ParameterCount || inputCount < 1) continue;
 
-                // resolve the input type (Func<TSource,...>) from what we've mapped so far
+                // arg 0 is the source element; resolve its type from what we've mapped so far
                 var inputParam = delegateArgs[0];
                 var inputType = inputParam.IsGenericParameter
                     ? (map.TryGetValue(inputParam, out var mapped) ? mapped : null)
                     : inputParam;
                 if (inputType == null) continue;
 
+                // remaining delegate inputs must be concrete (e.g. the int index) so we can
+                // supply defaults; a second open type parameter can't be sampled.
+                var sampleArgs = new object[inputCount];
+                var sampleable = true;
+                for (var k = 1; k < inputCount; k++)
+                {
+                    var extra = delegateArgs[k];
+                    if (extra.IsGenericParameter) { sampleable = false; break; }
+                    sampleArgs[k] = extra.IsValueType ? Activator.CreateInstance(extra) : null;
+                }
+                if (!sampleable) continue;
+
                 if (!TryFirstElement(arguments, inputType, out var sample)) continue;
+                sampleArgs[0] = sample;
                 try
                 {
-                    var result = lambda.Body(new[] { sample });
-                    return result?.GetType() ?? typeof(object);
+                    var result = lambda.Body(sampleArgs);
+                    if (result == null) return typeof(object);
+                    // unify the declared return shape against the concrete result so the target
+                    // is recovered whether it IS the return type or sits inside it.
+                    Unify(ret, result.GetType(), map, 0);
+                    return map.TryGetValue(target, out var inferred) ? inferred : result.GetType();
                 }
                 catch
                 {
@@ -104,6 +124,16 @@ namespace Praxis.Binding
                 }
             }
             return null;
+        }
+
+        /// <summary>True if <paramref name="target"/> is <paramref name="type"/> or appears within its generic arguments.</summary>
+        private static bool Mentions(Type type, Type target)
+        {
+            if (type == target) return true;
+            if (!type.IsGenericType) return false;
+            foreach (var arg in type.GetGenericArguments())
+                if (Mentions(arg, target)) return true;
+            return false;
         }
 
         /// <summary>First element of a source-sequence argument whose element is compatible with the selector input.</summary>

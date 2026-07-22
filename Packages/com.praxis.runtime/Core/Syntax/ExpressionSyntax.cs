@@ -316,7 +316,10 @@ namespace Praxis.Syntax
         {
             /// <summary>Member name for object initializers; null for collection elements.</summary>
             public string MemberName;
+            /// <summary>Single value: an object-initializer RHS, or a one-arg collection element.</summary>
             public ExpressionSyntax Value;
+            /// <summary>Multi-value collection element `{ a, b }` → Add(a, b) (e.g. dictionary init); null otherwise.</summary>
+            public IReadOnlyList<ExpressionSyntax> Elements;
         }
 
         public InitializerKind Kind { get; }

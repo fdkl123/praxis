@@ -618,6 +618,13 @@ namespace Praxis.Syntax
                         SetKind(InitializerSyntax.InitializerKind.Object, member.Span);
                         entries.Add(new InitializerSyntax.Entry { MemberName = (string)member.Value, Value = value });
                     }
+                    else if (Current.Kind == TokenKind.OpenBrace)
+                    {
+                        // multi-value element `{ k, v }` → Add(k, v) (dictionary / multi-arg Add)
+                        var elements = ParseArrayInitializer(out var elemClose);
+                        SetKind(InitializerSyntax.InitializerKind.Collection, elemClose);
+                        entries.Add(new InitializerSyntax.Entry { Elements = elements });
+                    }
                     else
                     {
                         var value = ParseExpression();

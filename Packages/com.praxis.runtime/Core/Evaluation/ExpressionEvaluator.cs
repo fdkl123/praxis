@@ -395,6 +395,45 @@ namespace Praxis.Evaluation
             return ReadMember(declaringType, instance, member.Name, member.NameSpan);
         }
 
+        /// <summary>
+        /// Handles the Nullable&lt;T&gt;-specific methods that the runtime can't dispatch by reflection
+        /// (the receiver is either a boxed underlying value or absent). Currently GetValueOrDefault
+        /// with its optional default argument; other members fall through to normal dispatch.
+        /// </summary>
+        private bool TryInvokeNullableMethod(EvalValue target, Type underlying, string name,
+            InvocationSyntax invocation, VariableScope scope, out EvalValue result)
+        {
+            result = default;
+            if (name != "GetValueOrDefault")
+                return false;
+
+            if (invocation.Arguments.Count == 0)
+            {
+                result = target.IsNull
+                    ? EvalValue.Of(Activator.CreateInstance(underlying), underlying)
+                    : EvalValue.Of(target.Value, underlying);
+                return true;
+            }
+
+            if (invocation.Arguments.Count == 1)
+            {
+                if (!target.IsNull)
+                {
+                    result = EvalValue.Of(target.Value, underlying);
+                    return true;
+                }
+                var fallback = EvaluateValue(invocation.Arguments[0].Expression, scope);
+                if (!ConversionEngine.TryImplicit(fallback, underlying, out var converted))
+                    throw new PraxisBindException(ErrorCodes.NoConversion,
+                        $"cannot convert the GetValueOrDefault fallback to {OverloadResolver.FriendlyName(underlying)}",
+                        invocation.Span);
+                result = converted == null ? EvalValue.Null(underlying) : EvalValue.Of(converted, underlying);
+                return true;
+            }
+
+            return false; // unexpected arity — let normal dispatch produce the error
+        }
+
         private (Type DeclaringType, object Instance) TargetOf(EvalValue target, ExpressionSyntax at)
         {
             if (target.Meta is TypeSymbol typeSymbol)
@@ -464,6 +503,14 @@ namespace Praxis.Evaluation
                     if (target.Meta is NamespaceSymbol)
                         throw new PraxisBindException(ErrorCodes.UnknownIdentifier,
                             $"{target.Meta} has no methods", member.Span);
+
+                    // Nullable<T> methods: a boxed nullable erases to its underlying type at
+                    // runtime (and a null one has no receiver at all), so GetValueOrDefault must
+                    // be served from the static type — including on a null value, where it is legal.
+                    if (!target.IsMeta && Nullable.GetUnderlyingType(target.StaticType) is Type nUnderlying
+                        && TryInvokeNullableMethod(target, nUnderlying, member.Name, invocation, scope, out var nResult))
+                        return nResult;
+
                     if (!target.IsMeta && target.IsNull)
                     {
                         if (member.IsNullConditional)
@@ -1118,10 +1165,15 @@ namespace Praxis.Evaluation
                     $"{type.Name} has no Add method — collection initializer not applicable", initializer.Span);
             foreach (var entry in initializer.Entries)
             {
-                var value = EvaluateValue(entry.Value, scope);
-                var match = _overloads.Resolve<MethodInfo>(addMethods,
-                    new List<EvalValue> { value }, $"{type.Name}.Add", entry.Value.Span);
-                InvokeChecked(match.Method, instance, match.CoercedArguments, entry.Value.Span);
+                // `{ k, v }` maps to Add(k, v) (dictionary / multi-arg Add); a plain element to Add(x)
+                var argExprs = entry.Elements ?? new[] { entry.Value };
+                var span = entry.Elements != null && entry.Elements.Count > 0
+                    ? entry.Elements[0].Span : entry.Value.Span;
+                var args = new List<EvalValue>(argExprs.Count);
+                foreach (var argExpr in argExprs)
+                    args.Add(EvaluateValue(argExpr, scope));
+                var match = _overloads.Resolve<MethodInfo>(addMethods, args, $"{type.Name}.Add", span);
+                InvokeChecked(match.Method, instance, match.CoercedArguments, span);
             }
         }
     }
