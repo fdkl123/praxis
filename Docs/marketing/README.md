@@ -1,8 +1,8 @@
 # Marketing assets
 
-Source graphics for the store listing and social channels. They're **SVG** (crisp at any
-size, easy to edit — change a color or line once here). The Asset Store and most social
-platforms want **PNG/JPG**, so export before uploading (see below).
+Source graphics for the store listing and social channels. The **SVG** files are the master
+(crisp at any size, easy to edit — change a color or line once here); ready-to-upload **PNG**
+renders are in [`png/`](png/) and regenerate from the SVGs with one command.
 
 ## Assets
 
@@ -31,27 +31,20 @@ gradient (`#2DD4BF → #38BDF8 → #A78BFA`), a live terminal panel, and the fou
 (console · CLI · Editor · MCP-for-AI). Edit the gradient stops or `Praxis` wordmark in any file
 and the rest stay consistent.
 
-## Export to PNG
+## Regenerate the PNGs
 
-Pick whichever you have. Keep the SVG as the master; regenerate PNGs when you edit.
+The PNGs in `png/` are produced by [`../../Tools/svg2png.mjs`](../../Tools/svg2png.mjs), which
+uses `@resvg/resvg-js` (prebuilt native, no system Cairo; loads OS fonts so `Segoe UI` /
+`Consolas` resolve). After editing any SVG:
 
 ```bash
-# Inkscape (best fidelity for gradients/fonts)
-inkscape cover.svg --export-type=png --export-filename=cover.png -w 1600 -h 900
-
-# resvg / rsvg-convert
-resvg cover.svg cover.png
-rsvg-convert -w 1600 -h 900 cover.svg -o cover.png
-
-# Node one-off, no install
-npx svgexport cover.svg cover.png 1600:900
-
-# ImageMagick (needs a delegate like Inkscape/rsvg for good SVG rendering)
-magick -density 192 -background none cover.svg cover.png
+cd Tools && npm install     # first time only (installs @resvg/resvg-js)
+node Tools/svg2png.mjs       # from the repo root — re-renders every SVG at native size
 ```
 
-No tool handy? Open the `.svg` in any browser and use a full-page screenshot, or drop it into a
-reputable online SVG→PNG converter.
+Output sizes match each SVG's `width`/`height`; the icon also gets an exact `icon-160.png`.
+No Node? Any of these also work: `inkscape in.svg --export-filename=out.png`,
+`rsvg-convert in.svg -o out.png`, or open the SVG in a browser and screenshot.
 
 ## Notes
 

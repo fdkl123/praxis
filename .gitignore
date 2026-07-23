@@ -35,3 +35,4 @@ Tools/**/nupkg/
 
 # Generated distributables (build artifacts — publish via Releases / Asset Store)
 dist/
+node_modules/
