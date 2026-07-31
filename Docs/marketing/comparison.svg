@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" font-family="'Segoe UI', 'Helvetica Neue', system-ui, sans-serif">
+  <defs>
+    <linearGradient id="brandK" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2DD4BF"/><stop offset="0.55" stop-color="#38BDF8"/><stop offset="1" stop-color="#A78BFA"/>
+    </linearGradient>
+    <radialGradient id="gK" cx="0.5" cy="0.4" r="0.6">
+      <stop offset="0" stop-color="#2DD4BF" stop-opacity="0.16"/><stop offset="1" stop-color="#2DD4BF" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="gridK" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#161F30" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1600" height="1000" fill="#080B11"/>
+  <rect width="1600" height="1000" fill="url(#gridK)"/>
+  <circle cx="1200" cy="120" r="560" fill="url(#gK)"/>
+
+  <text x="80" y="88" font-size="22" letter-spacing="3" font-weight="500" fill="#7FE7DC">PRAXIS VS THE FIELD</text>
+  <text x="78" y="146" font-size="46" font-weight="700" fill="#EAF1F8">One tool covers the whole loop</text>
+
+  <!-- column headers -->
+  <g font-size="18" font-weight="500" fill="#9BB0C4" text-anchor="middle">
+    <text x="576" y="212">Arbitrary</text><text x="576" y="236">C#</text>
+    <text x="784" y="212">IL2CPP</text><text x="784" y="236">on device</text>
+    <text x="992" y="212">Live</text><text x="992" y="236">eval</text>
+    <text x="1200" y="212">Runtime</text><text x="1200" y="236">target</text>
+    <text x="1408" y="212">AI · MCP</text>
+  </g>
+  <line x1="80" y1="256" x2="1512" y2="256" stroke="#22304A"/>
+
+  <!-- rows -->
+  <g font-size="21">
+    <!-- helper glyphs are inlined per cell -->
+    <!-- row 1 -->
+    <g transform="translate(0,290)">
+      <text x="100" y="34" fill="#C6D2E0">In-game command console</text>
+    </g>
+    <!-- row 2 -->
+    <g transform="translate(0,390)">
+      <rect x="80" y="0" width="1432" height="88" fill="#0C1420" opacity="0.5"/>
+      <text x="100" y="34" fill="#C6D2E0">Mono / Roslyn REPL</text>
+    </g>
+    <!-- row 3 -->
+    <g transform="translate(0,490)">
+      <text x="100" y="34" fill="#C6D2E0">Hot reload / fast iteration</text>
+    </g>
+    <!-- row 4 -->
+    <g transform="translate(0,590)">
+      <rect x="80" y="0" width="1432" height="88" fill="#0C1420" opacity="0.5"/>
+      <text x="100" y="34" fill="#C6D2E0">Runtime inspector</text>
+    </g>
+    <!-- row 5 -->
+    <g transform="translate(0,690)">
+      <text x="100" y="34" fill="#C6D2E0">Editor-side AI / MCP</text>
+    </g>
+    <!-- Praxis row highlighted -->
+    <g transform="translate(0,792)">
+      <rect x="76" y="-6" width="1440" height="96" rx="14" fill="#0E1E1C" stroke="url(#brandK)" stroke-width="2"/>
+      <text x="100" y="40" fill="#EAF1F8" font-weight="600" font-size="24">Praxis</text>
+    </g>
+  </g>
+
+  <!-- marks: columns at x 576,784,992,1200,1408 ; row centers y 314,414,514,614,714,824 -->
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <!-- legend helpers use these conventions:
+         check = green, cross = red, tilde = amber -->
+
+    <!-- row1 y314: cross, check, check, check, tilde -->
+    <g transform="translate(576,314)"><line x1="-11" y1="-11" x2="11" y2="11" stroke="#F0616D" stroke-width="5"/><line x1="-11" y1="11" x2="11" y2="-11" stroke="#F0616D" stroke-width="5"/></g>
+    <path d="M773 314 l8 9 l16 -19" fill="none" stroke="#4ADE80" stroke-width="5"/>
+    <path d="M981 314 l8 9 l16 -19" fill="none" stroke="#4ADE80" stroke-width="5"/>
+    <path d="M1189 314 l8 9 l16 -19" fill="none" stroke="#4ADE80" stroke-width="5"/>
+    <text x="1408" y="322" text-anchor="middle" font-size="28" fill="#FBBF24" font-family="'Cascadia Code','Consolas',monospace">~</text>
+
+    <!-- row2 y414: check, cross, check, check, cross -->
+    <path d="M565 414 l8 9 l16 -19" fill="none" stroke="#4ADE80" stroke-width="5"/>
+    <g transform="translate(784,414)"><line x1="-11" y1="-11" x2="11" y2="11" stroke="#F0616D" stroke-width="5"/><line x1="-11" y1="11" x2="11" y2="-11" stroke="#F0616D" stroke-width="5"/></g>
+    <path d="M981 414 l8 9 l16 -19" fill="none" stroke="#4ADE80" stroke-width="5"/>
+    <path d="M1189 414 l8 9 l16 -19" fill="none" stroke="#4ADE80" stroke-width="5"/>
+    <g transform="translate(1408,414)"><line x1="-11" y1="-11" x2="11" y2="11" stroke="#F0616D" stroke-width="5"/><line x1="-11" y1="11" x2="11" y2="-11" stroke="#F0616D" stroke-width="5"/></g>
+
+    <!-- row3 y514: tilde, check, cross, check, cross -->
+    <text x="576" y="522" text-anchor="middle" font-size="28" fill="#FBBF24" font-family="'Cascadia Code','Consolas',monospace">~</text>
+    <path d="M773 514 l8 9 l16 -19" fill="none" stroke="#4ADE80" stroke-width="5"/>
+    <g transform="translate(992,514)"><line x1="-11" y1="-11" x2="11" y2="11" stroke="#F0616D" stroke-width="5"/><line x1="-11" y1="11" x2="11" y2="-11" stroke="#F0616D" stroke-width="5"/></g>
+    <path d="M1189 514 l8 9 l16 -19" fill="none" stroke="#4ADE80" stroke-width="5"/>
+    <g transform="translate(1408,514)"><line x1="-11" y1="-11" x2="11" y2="11" stroke="#F0616D" stroke-width="5"/><line x1="-11" y1="11" x2="11" y2="-11" stroke="#F0616D" stroke-width="5"/></g>
+
+    <!-- row4 y614: cross, check, cross, check, cross -->
+    <g transform="translate(576,614)"><line x1="-11" y1="-11" x2="11" y2="11" stroke="#F0616D" stroke-width="5"/><line x1="-11" y1="11" x2="11" y2="-11" stroke="#F0616D" stroke-width="5"/></g>
+    <path d="M773 614 l8 9 l16 -19" fill="none" stroke="#4ADE80" stroke-width="5"/>
+    <g transform="translate(992,614)"><line x1="-11" y1="-11" x2="11" y2="11" stroke="#F0616D" stroke-width="5"/><line x1="-11" y1="11" x2="11" y2="-11" stroke="#F0616D" stroke-width="5"/></g>
+    <path d="M1189 614 l8 9 l16 -19" fill="none" stroke="#4ADE80" stroke-width="5"/>
+    <g transform="translate(1408,614)"><line x1="-11" y1="-11" x2="11" y2="11" stroke="#F0616D" stroke-width="5"/><line x1="-11" y1="11" x2="11" y2="-11" stroke="#F0616D" stroke-width="5"/></g>
+
+    <!-- row5 y714: check, cross, check, cross, check -->
+    <path d="M565 714 l8 9 l16 -19" fill="none" stroke="#4ADE80" stroke-width="5"/>
+    <g transform="translate(784,714)"><line x1="-11" y1="-11" x2="11" y2="11" stroke="#F0616D" stroke-width="5"/><line x1="-11" y1="11" x2="11" y2="-11" stroke="#F0616D" stroke-width="5"/></g>
+    <path d="M981 714 l8 9 l16 -19" fill="none" stroke="#4ADE80" stroke-width="5"/>
+    <g transform="translate(1200,714)"><line x1="-11" y1="-11" x2="11" y2="11" stroke="#F0616D" stroke-width="5"/><line x1="-11" y1="11" x2="11" y2="-11" stroke="#F0616D" stroke-width="5"/></g>
+    <path d="M1397 714 l8 9 l16 -19" fill="none" stroke="#4ADE80" stroke-width="5"/>
+
+    <!-- Praxis row y824: all check (brighter) -->
+    <path d="M565 824 l8 9 l16 -19" fill="none" stroke="#2DD4BF" stroke-width="6"/>
+    <path d="M773 824 l8 9 l16 -19" fill="none" stroke="#2DD4BF" stroke-width="6"/>
+    <path d="M981 824 l8 9 l16 -19" fill="none" stroke="#2DD4BF" stroke-width="6"/>
+    <path d="M1189 824 l8 9 l16 -19" fill="none" stroke="#2DD4BF" stroke-width="6"/>
+    <path d="M1397 824 l8 9 l16 -19" fill="none" stroke="#2DD4BF" stroke-width="6"/>
+  </g>
+
+  <!-- legend + caption -->
+  <g transform="translate(80,912)">
+    <rect x="0" y="0" width="1432" height="72" rx="12" fill="#0C1420" stroke="#22304A"/>
+    <rect x="0" y="0" width="6" height="72" rx="3" fill="url(#brandK)"/>
+    <path d="M34 40 l7 8 l14 -17" fill="none" stroke="#4ADE80" stroke-width="4"/><text x="66" y="45" font-size="16" fill="#93A4B8">full</text>
+    <g transform="translate(150,40)"><line x1="-9" y1="-9" x2="9" y2="9" stroke="#F0616D" stroke-width="4"/><line x1="-9" y1="9" x2="9" y2="-9" stroke="#F0616D" stroke-width="4"/></g><text x="176" y="45" font-size="16" fill="#93A4B8">no</text>
+    <text x="250" y="45" font-size="20" fill="#FBBF24" font-family="'Cascadia Code','Consolas',monospace">~</text><text x="276" y="45" font-size="16" fill="#93A4B8">partial</text>
+    <text x="470" y="45" font-size="18" fill="#C6D2E0">Arbitrary, differentially-verified C# · IL2CPP &amp; HybridCLR-safe on device · four surfaces · runtime MCP for AI</text>
+  </g>
+</svg>

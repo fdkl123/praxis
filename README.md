@@ -483,6 +483,18 @@ Praxis เป็นเครื่องมือสำหรับการพ�
 
 ---
 
+## How Praxis compares
+
+Command consoles, Mono/Roslyn REPLs, hot-reload tools, runtime inspectors, and Editor-side AI
+each cover part of the loop — but each misses one essential piece. Praxis is the combination.
+
+![Praxis vs the field — capability matrix](Docs/marketing/png/comparison.png)
+
+Full write-up, category by category (and an honest "when to use something else"):
+[`Docs/landscape.md`](Docs/landscape.md).
+
+---
+
 ## Repository layout
 
 - `Packages/com.praxis.runtime/` — the UPM package (the product)

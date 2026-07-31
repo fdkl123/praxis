@@ -22,6 +22,7 @@ renders are in [`png/`](png/) and regenerate from the SVGs with one command.
 | [`screenshot-editor.svg`](screenshot-editor.svg) | 1600×1000 | **Editor / PC** — Praxis Console docked in Unity: snapshot → read → mutate live, no recompile |
 | [`screenshot-cli.svg`](screenshot-cli.svg) | 1600×1000 | **CLI + AI** — `discover → eval → repl → observe` in a terminal, and MCP driving from an agent |
 | [`screenshot-mobile.svg`](screenshot-mobile.svg) | 1600×1000 | **Mobile / on-device** — in-game console overlay on a real IL2CPP build, three-finger open |
+| [`comparison.svg`](comparison.svg) | 1600×1000 | **Positioning matrix** — Praxis vs command consoles / REPLs / hot reload / inspectors / Editor-MCP (pairs with [`../landscape.md`](../landscape.md)) |
 
 All illustrative content uses generic mock objects only (`Enemy`, `Player`, `GameManager`,
 `Rigidbody`, `Time`, fake IPs) — no proprietary code, data, or project names.
