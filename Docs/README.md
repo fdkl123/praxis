@@ -7,6 +7,8 @@
 | [protocol.md](protocol.md) | Wire protocol v2: framing, handshake, messages, discovery, auth, observe |
 | [cli-and-mcp.md](cli-and-mcp.md) | The `praxis` CLI and the MCP server tools + AI agent workflow |
 | [integration-guide.md](integration-guide.md) | Adding Praxis to a Unity project + IL2CPP/Android deployment checklist |
+| [agent-praxis-guide.md](agent-praxis-guide.md) | Playbook for driving a running game from an AI agent |
+| [landscape.md](landscape.md) | How Praxis compares to other Unity rapid-dev / debug tools |
 
 Top-level [README](../README.md) is the quick start; [CHANGELOG](../CHANGELOG.md) tracks releases.
 
